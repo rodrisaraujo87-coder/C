@@ -55,9 +55,9 @@ var W=0,H=0,RS=1,LS=0.5,ZOOM=1,baseZoom=1,zoomTarget=1;
    Controlam resolucao (DPR), camada de luz, particulas, sombras,
    contorno, brilho quente, chuva/neblina e escala dos chunks do chao. */
 var QUALITY={
-  baixo:{dpr:1,   maxPx:1200000,light:0.34,gl:0.5, particles:0.35,particleCap:220,
+  baixo:{dpr:1,   maxPx:900000, light:0.32,gl:0.5, particles:0.35,particleCap:220,
          shadows:false,outline:false,rim:false,warm:false,rain:55, fog:0.5, smooth:"low",   chunkScale:0.8},
-  medio:{dpr:1.5, maxPx:2000000,light:0.45,gl:0.66,particles:0.65,particleCap:380,
+  medio:{dpr:1.3, maxPx:1500000,light:0.4, gl:0.6,particles:0.65,particleCap:380,
          shadows:true, outline:true, rim:false,warm:true, rain:100,fog:0.75,smooth:"medium",chunkScale:0.95},
   alto: {dpr:1.75,maxPx:2600000,light:0.5, gl:0.85,particles:1,   particleCap:560,
          shadows:true, outline:true, rim:true, warm:true, rain:150,fog:1,   smooth:"medium",chunkScale:1.05}
@@ -110,6 +110,18 @@ function glResize(scale){
 function glInit(){
   var cv=document.getElementById("glLight");
   if(!cv)return;
+  /* No celular o shader de tela cheia derrubava o FPS (testado no
+     aparelho: jogo travando). A luz em Canvas2D e o padrao no touch;
+     o WebGL2 fica para o computador, onde sobra GPU. */
+  var touchDev=(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||
+               ("ontouchstart" in window);
+  if(touchDev){
+    cv.style.display="none";
+    ["engineTag","engineTag2"].forEach(function(id){
+      var t=document.getElementById(id);
+      if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas leve";});
+    return;
+  }
   GL.canvas=cv;
   var gl=null;
   try{gl=cv.getContext("webgl2",{alpha:true,antialias:false,depth:false,
@@ -118,7 +130,7 @@ function glInit(){
   if(!gl){cv.style.display="none";return;}
   var vs="#version 300 es\nlayout(location=0) in vec2 p;\n"+
          "void main(){gl_Position=vec4(p,0.0,1.0);}";
-  var fs="#version 300 es\nprecision highp float;\n"+
+  var fs="#version 300 es\nprecision mediump float;\n"+
     "out vec4 frag;\n"+
     "uniform vec2 uRes;uniform float uScale;uniform float uDarkA;\n"+
     "uniform vec3 uDarkC;uniform vec3 uWarmC;uniform float uWarmA;\n"+
@@ -139,7 +151,8 @@ function glInit(){
     "   if(i>=uNC)break;\n"+
     "   vec4 C=uCones[i];vec2 pr=uConeP[i];\n"+
     "   vec2 to=px-C.xy;float d=length(to);\n"+
-    "   float ang=abs(atan(sin(atan(to.y,to.x)-C.z),cos(atan(to.y,to.x)-C.z)));\n"+
+    "   float da=atan(to.y,to.x)-C.z;\n"
+    "   float ang=abs(atan(sin(da),cos(da)));\n"+
     "   float att=smoothstep(pr.x,pr.x*0.32,ang)*smoothstep(C.w,C.w*0.22,d);\n"+
     "   float hot=smoothstep(C.w*0.55,0.0,d)*0.55;\n"+
     "   cut+=(att+hot)*pr.y;warm+=att*pr.y*0.5;\n"+
@@ -818,6 +831,12 @@ var settings={quality:(window.innerWidth<820||("ontouchstart" in window))?"medio
 try{
   var savedSettings=JSON.parse(localStorage.getItem("estradaMortaSettings")||"null");
   if(savedSettings){settings.quality=QUALITY[savedSettings.quality]?savedSettings.quality:settings.quality;
+    /* 'alto' gravado antes desta versao travava o celular: volta p/
+       medio uma vez; se o jogador escolher alto de novo, respeita. */
+    if(!savedSettings.v2&&settings.quality==="alto"&&
+       (window.innerWidth<820||("ontouchstart" in window)))
+      settings.quality="medio";
+    if(savedSettings.v2)settings.v2=true;
     if(typeof savedSettings.volume==="number")settings.volume=savedSettings.volume;
     if(typeof savedSettings.showFps==="boolean")settings.showFps=savedSettings.showFps;}
 }catch(e){}
@@ -2793,7 +2812,7 @@ function drawLighting(now){
     if(t<70){tintC=[1,0.45,0.2];tintA=0.14*(1-t/70);}
     else if(t>295&&t<380){tintC=[1,0.59,0.31];tintA=0.13*Math.sin((t-295)/85*Math.PI);}
     else if(dark<0.2){tintC=[1,0.96,0.78];tintA=0.07;}
-    var alphaGL=0.05+0.73*dark;
+    var alphaGL=0.04+0.60*dark;
     if(weather.kind==="neblina")alphaGL+=0.06*weather.intensity;
     glBegin();
     var ppG=toScreen(player.x,player.y,30);
@@ -2864,7 +2883,7 @@ function drawLighting(now){
     for(var li=0;li<_lightCandN&&GL.nL<28;li++){
       var L=cand[li];glLight(L.x,L.y,L.r,L.cut,L.warm);
     }
-    glRender(alphaGL,tintC,tintA,q().warm?0.16*(0.25+0.75*dark):0,now);
+    glRender(alphaGL,tintC,tintA,q().warm?0.10*(0.25+0.75*dark):0,now);
     return;
   }
   /* fallback Canvas2D (sem WebGL2) */
@@ -2872,7 +2891,7 @@ function drawLighting(now){
   if(t<70) {ctx.fillStyle="rgba(255,116,52,"+(0.14*(1-t/70))+")";ctx.fillRect(0,0,W,H);}
   if(t>295&&t<380){ctx.fillStyle="rgba(255,150,80,"+(0.13*Math.sin((t-295)/85*Math.PI))+")";ctx.fillRect(0,0,W,H);}
   if(dark<0.2){ctx.fillStyle="rgba(255,244,200,0.07)";ctx.fillRect(0,0,W,H);}
-  var alpha=0.05+0.73*dark;
+  var alpha=0.04+0.60*dark;
   if(weather.kind==="neblina")alpha+=0.06*weather.intensity;
   lctx.setTransform(LS,0,0,LS,0,0);
   lctx.globalCompositeOperation="source-over";
@@ -3510,7 +3529,7 @@ var warned={};
 function startGame(continueSave){
   if(!spritesAllReady){toast("🎨 Carregando a arte… só um instante.",2);return;}
   PERF.fps=0;PERF.fpsAvg=0;PERF.workMs=0;_fpsAcc=0;_fpsN=0;
-  PERF._lowT=0;PERF._qCool=3; /* folga p/ montar os blocos do chao */
+  PERF._lowT=0;PERF._qCool=5; /* folga p/ montar os blocos do chao */
   initAudio();
   var loaded=false;
   if(continueSave)loaded=loadGame();
@@ -3602,7 +3621,7 @@ $("btnCloseDialogue").addEventListener("click",closeDialogue);
 $("btnDialogueAction").addEventListener("click",dialogueAction);
 ["selQuality","selQuality2"].forEach(function(id){
   $(id).addEventListener("change",function(){
-    settings.quality=this.value;persistSettings();applySettings();
+    settings.quality=this.value;settings.v2=true;persistSettings();applySettings();
     if(typeof PERF!=="undefined"){PERF._lowT=0;PERF._qCool=6;PERF.fpsAvg=0;}
     toast(settings.quality==="baixo"?"🎨 Gráficos baixos: mais leve e rápido.":
       settings.quality==="medio"?"🎨 Gráficos médios: equilíbrio entre nitidez e FPS.":
@@ -5618,7 +5637,7 @@ function perfTick(rawDt,workMs){
   PERF.workMs=PERF.workMs?PERF.workMs+(workMs-PERF.workMs)*0.06:workMs;
   if(rawDt>0&&rawDt<0.5){
     var inst=1/rawDt;
-    PERF.fpsAvg=PERF.fpsAvg?PERF.fpsAvg+(inst-PERF.fpsAvg)*Math.min(1,rawDt/5):inst;
+    PERF.fpsAvg=PERF.fpsAvg?PERF.fpsAvg+(inst-PERF.fpsAvg)*Math.min(1,rawDt/2.5):inst;
     _fpsAcc+=rawDt;_fpsN++;
     if(_fpsAcc>=0.5){PERF.fps=_fpsN/_fpsAcc;_fpsAcc=0;_fpsN=0;}
   }
@@ -5628,11 +5647,11 @@ function perfTick(rawDt,workMs){
   if(typeof state!=="undefined"&&state==="playing"&&!modalOpen&&
      settings.quality!=="baixo"&&PERF.fpsAvg>0){
     PERF._qCool=Math.max(0,(PERF._qCool||0)-rawDt);
-    if(PERF.fpsAvg<45&&PERF._qCool<=0){
+    if(PERF.fpsAvg<42&&PERF.fps>0&&PERF.fps<42&&PERF._qCool<=0){
       PERF._lowT=(PERF._lowT||0)+rawDt;
-      if(PERF._lowT>=4){
-        PERF._lowT=0;PERF._qCool=6;
-        settings.quality=settings.quality==="alto"?"medio":"baixo";
+      if(PERF._lowT>=(PERF.fpsAvg<24?1.2:2.5)){
+        PERF._lowT=0;PERF._qCool=5;
+        settings.quality=(settings.quality==="alto"&&PERF.fpsAvg>=24)?"medio":"baixo";
         persistSettings();applySettings();
         PERF.fpsAvg=0;_fpsAcc=0;_fpsN=0;
         if(typeof toast==="function")
