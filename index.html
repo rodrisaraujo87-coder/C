@@ -57,7 +57,9 @@
 <div id="buildBar" class="panel"></div>
 
 <div class="stick" id="stickL"><div class="nub"></div><div class="lbl">MOVER</div></div>
-<div class="stick" id="stickR"><div class="nub"></div><div class="lbl">MIRAR · ATIRAR</div></div>
+<div class="stick" id="stickR"><div class="nub"></div><div class="lbl">MIRAR</div></div>
+<button class="tBtn" id="tAim" title="Mira com zoom (liga/desliga)" aria-label="Mira com zoom" aria-pressed="false"><svg class="uiIco big" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="#ffd98f" stroke-width="1.8"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd98f" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="#ffb454"/></svg><span>MIRA</span></button>
+<button class="tBtn" id="tFire" title="Atirar (segure)" aria-label="Atirar"><svg class="uiIco big" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#fff7e8" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="#fff7e8" stroke-width="1.6"/><circle cx="12" cy="12" r="1.8" fill="#fff7e8"/></svg><span>ATIRAR</span></button>
 <div id="touchBtns">
   <button class="tBtn" id="tInteract" title="Interagir" aria-label="Interagir"><img src="assets/sprites/objetos-caixa.webp" alt=""></button>
   <button class="tBtn" id="tWeapon" title="Trocar arma" aria-label="Trocar arma"><img src="assets/sprites/itens-pistola.webp" alt=""></button>
@@ -98,7 +100,7 @@
       <div><b>E</b> interagir/coletar</div><div><b>R</b> recarregar · <b>F</b> lanterna</div>
       <div><b>Shift</b> correr · <b>C</b> agachar furtivo</div><div><b>Z X U</b> comer/beber/curar · <b>I</b> inventário</div>
       <div><b>G</b> molotov · <b>H</b> granada · <b>J</b> armadilha</div><div><b>N</b> buzina do carro · <b>Esc</b> pausa</div>
-      <div><b>Botão direito</b> mirar com zoom (rifle)</div><div><b>Celular</b> dois joysticks + botões na tela</div>
+      <div><b>Botão direito</b> mirar com zoom (rifle)</div><div><b>Celular</b> esquerdo move · direito mira · botão vermelho atira · <b>MIRA</b> dá zoom</div>
     </div>
     <div class="setRow">
       <label for="selQuality">🎨 Gráficos</label>

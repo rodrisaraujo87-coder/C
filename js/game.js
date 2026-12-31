@@ -28,7 +28,7 @@ var PROMPT_TEXT = [
 "Coletar madeira (árvores, pilhas, caixas) e metal (sucata, caixas); modo construir com fantasma verde/vermelho, custo de materiais, girar peça, no PC (mouse) e no celular (botões). Peças: parede, cerca, portão (abre para o jogador), barricada, fogueira (luz e recuperação), baú de armazenamento e bancada (fabricar munição/curativo).",
 "",
 "== PERSONAGEM, CONTROLES E SOBREVIVÊNCIA ==",
-"PC: WASD/setas, mouse mira, clique ataca, 1-7/Q/rodinha troca arma, B constrói, T gira, E interage, R recarrega, F lanterna, Shift corre, C agacha, V golpe rápido, Z/X/U come/bebe/cura, G molotov, H granada, J armadilha, I inventário, N buzina, Esc pausa, M som. Celular: dois joysticks + botões de interagir, arma, construir, recarregar, lanterna, agachar, arremessar, inventário e buzina. Vida, fome, sede e fôlego; moto e carro pilotáveis com farol e barulho que atrai a horda.",
+"PC: WASD/setas, mouse mira, clique ataca, 1-7/Q/rodinha troca arma, B constrói, T gira, E interage, R recarrega, F lanterna, Shift corre, C agacha, V golpe rápido, Z/X/U come/bebe/cura, G molotov, H granada, J armadilha, I inventário, N buzina, Esc pausa, M som. Celular: joystick esquerdo move, joystick direito só mira, botão vermelho grande atira (segurar repete na cadência da arma), botão MIRA liga/desliga o zoom de mira, mais botões de interagir, arma, construir, recarregar, lanterna, agachar, arremessar, inventário e buzina. Vida, fome, sede e fôlego; moto e carro pilotáveis com farol e barulho que atrai a horda.",
 "",
 "== SOM (TUDO POR WEBAUDIO, SEM ARQUIVOS) ==",
 "Vento, grilos, chuva, gemidos posicionais, passos, cada arma com seu som, arco, machado, construção, coleta, explosão de barril, motor variando com a velocidade e piano melancólico esparso.",
@@ -3248,6 +3248,27 @@ function engineUpdate(dt){
 /* ================= entrada ================= */
 var keys={},mouse={x:innerWidth/2,y:innerHeight/2,down:false},aiming=false;
 var isTouch=false,modalOpen=false;
+/* Etapa 2: mirar e atirar separados no celular. O joystick direito
+   so mira; o tiro vem do botao vermelho (touchFire, segurar repete)
+   e o zoom de mira e um liga/desliga (touchAim). */
+var touchFire=false,touchAim=false,firePointerId=null;
+function setTouchAim(on){
+  touchAim=!!on;
+  var b=document.getElementById("tAim");
+  if(b){b.classList.toggle("on",touchAim);b.setAttribute("aria-pressed",touchAim?"true":"false");}
+}
+function clearTouchFire(){
+  touchFire=false;firePointerId=null;
+  var b=document.getElementById("tFire");
+  if(b)b.classList.remove("hot");
+  if(typeof player!=="undefined"&&player)player.triggerHeld=false;
+}
+/* nenhum estado de toque fica "preso": pausa, modal, fim de jogo,
+   troca de arma, construir e perda de foco passam por aqui */
+function resetTouchControls(clearAim){
+  clearTouchFire();
+  if(clearAim){setTouchAim(false);aiming=false;}
+}
 function markTouch(){if(!isTouch){isTouch=true;document.body.classList.add("touch");}}
 if(window.matchMedia&&matchMedia("(pointer:coarse)").matches)markTouch();
 window.addEventListener("touchstart",markTouch,{passive:true});
@@ -3286,7 +3307,7 @@ window.addEventListener("keydown",function(ev){
 });
 window.addEventListener("keyup",function(ev){keys[ev.key.toLowerCase()]=false;});
 window.addEventListener("blur",function(){ /* nada fica "pressionado" sozinho */
-  keys={};mouse.down=false;aiming=false;
+  keys={};mouse.down=false;aiming=false;resetTouchControls(true);
   [stickL,stickR].forEach(function(st){
     if(st){st.active=false;st.x=0;st.y=0;st.mag=0;st.id=null;}});
   document.querySelectorAll(".stick .nub").forEach(function(n){
@@ -3348,6 +3369,36 @@ function makeStick(id){
   return stick;
 }
 var stickL=makeStick("stickL"),stickR=makeStick("stickR");
+(function bindTouchFireAim(){
+  var fire=document.getElementById("tFire"),aim=document.getElementById("tAim");
+  if(fire){
+    fire.addEventListener("pointerdown",function(ev){
+      markTouch();initAudio();
+      if(state!=="playing"||modalOpen||buildMode.on||player.riding)return;
+      firePointerId=ev.pointerId;touchFire=true;
+      fire.classList.add("hot");
+      try{fire.setPointerCapture(ev.pointerId);}catch(e){}
+      ev.preventDefault();
+    });
+    function fireEnd(ev){
+      if(ev.pointerId!==firePointerId)return;
+      clearTouchFire();ev.preventDefault();
+    }
+    fire.addEventListener("pointerup",fireEnd);
+    fire.addEventListener("pointercancel",fireEnd);
+    fire.addEventListener("lostpointercapture",fireEnd);
+    fire.addEventListener("contextmenu",function(ev){ev.preventDefault();});
+  }
+  if(aim){
+    aim.addEventListener("pointerdown",function(ev){
+      markTouch();initAudio();
+      if(state!=="playing"||modalOpen||buildMode.on)return;
+      setTouchAim(!touchAim);
+      ev.preventDefault();
+    });
+    aim.addEventListener("contextmenu",function(ev){ev.preventDefault();});
+  }
+})();
 
 /* ================= interface ================= */
 var $=function(id){return document.getElementById(id)};
@@ -3499,20 +3550,21 @@ function startGame(continueSave){
   if(continueSave)loaded=loadGame();
   if(!loaded){escaped=false;clearSave();resetGame();}
   else escaped=escaped||false;
-  state="playing";modalOpen=false;warned={};
+  state="playing";modalOpen=false;warned={};resetTouchControls(true);
   $("menu").classList.add("hidden");$("end").classList.add("hidden");
   $("pause").classList.add("hidden");$("promptModal").classList.add("hidden");
   $("invModal").classList.add("hidden");$("craftModal").classList.add("hidden");$("dialogueModal").classList.add("hidden");
   $("hud").classList.add("on");document.body.classList.add("playing");
   $("buildBar").classList.remove("on");
   toast(loaded?"💾 Progresso carregado — Dia "+dayNumber()+" em "+currentZone+". Boa sorte!":
-    isTouch?"Esquerdo move · direito mira e atira":
+    isTouch?"Esquerdo move · direito mira · botão vermelho atira · MIRA dá zoom":
     "WASD move · mouse mira · 1–7 armas · C agacha · B constrói · I inventário",3.2);
   saveGame(true);
   objSig=null;setTouchMore(false);
   updateHUD();updateObjective();showObjective();
 }
 function togglePause(){
+  resetTouchControls(true);
   if(state==="playing"){
     state="paused";
     $("pauseText").textContent="Zona atual: "+currentZone+" · "+clockInfo().text+
@@ -3530,6 +3582,7 @@ function toggleSound(){
 }
 var escaped=false;
 function endGame(won){
+  resetTouchControls(true);
   if(won&&escaped)return;
   state=won?"won":"dead";
   if(!won&&player.deadT<=0){ /* Etapa 5: cai no chao antes da tela final */
@@ -3561,13 +3614,14 @@ function endGame(won){
   setTimeout(function(){$("end").classList.remove("hidden");},won?500:1100);
 }
 function continueExploring(){
+  resetTouchControls(true);
   state="playing";
   $("end").classList.add("hidden");
   $("hud").classList.add("on");
   document.body.classList.add("playing");
   toast("🌎 De volta ao mundo aberto. A cidade é sua para explorar — e defender.",4);
 }
-function openPrompt(){modalOpen=true;$("pause").classList.add("hidden");$("promptModal").classList.remove("hidden");}
+function openPrompt(){resetTouchControls(true);modalOpen=true;$("pause").classList.add("hidden");$("promptModal").classList.remove("hidden");}
 function closePrompt(){modalOpen=false;$("promptModal").classList.add("hidden");if(state==="paused")$("pause").classList.remove("hidden");}
 $("btnStart").addEventListener("click",function(){startGame(false);});
 $("btnContinueSave").addEventListener("click",function(){startGame(true);});
@@ -3662,7 +3716,8 @@ window.addEventListener("beforeunload",function(){
   if(state==="playing"||state==="paused")saveGame(true);
 });
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden&&(state==="playing"||state==="paused"))saveGame(true);
+  if(document.hidden){resetTouchControls(true);
+    if(state==="playing"||state==="paused")saveGame(true);}
 });
 /* barra de construção (gerada) */
 var buildBtns={};
@@ -3713,6 +3768,7 @@ function rotateBuild(){buildMode.rot=buildMode.rot?0:1;}
 function toggleBuild(force){
   if(state!=="playing"&&force!==false)return;
   buildMode.on=force!==undefined?force:!buildMode.on;
+  resetTouchControls(true);
   $("buildBar").classList.toggle("on",buildMode.on);
   document.body.classList.toggle("building",buildMode.on);
   if(buildMode.on){
@@ -3879,6 +3935,7 @@ function cycleWeapon(dir){
   var idx=owned.indexOf(player.weapon);
   idx=(idx+dir+owned.length)%owned.length;
   player.weapon=owned[idx];player.reloadT=0;player.equipT=0.22;player.shotCd=Math.max(player.shotCd,0.18);
+  clearTouchFire();
   tone(700,0.06,"square",0.06,900);
   var w=WEAPONS[player.weapon];
   toast(w.icon+" "+w.name+(w.kind==="melee"?" (silencioso)":w.noise<100?" (silencioso)":""),1.6);
@@ -4049,6 +4106,7 @@ function selectWeaponByIndex(idx){
   }
   if(player.weapon===id)return;
   player.weapon=id;player.reloadT=0;player.equipT=0.22;player.shotCd=Math.max(player.shotCd,0.18);
+  clearTouchFire();
   tone(700,0.06,"square",0.06,900);
   toast(WEAPONS[id].icon+" "+WEAPONS[id].name,1.4);
   updateHUD();
@@ -4190,6 +4248,7 @@ function canAfford(cost){
   return true;
 }
 function openCraft(){
+  resetTouchControls(true);
   modalOpen=true;
   document.getElementById("craftModal").classList.remove("hidden");
   renderCraft();
@@ -4228,6 +4287,7 @@ function renderCraft(){
 /* ================= inventário visual ================= */
 function openInventory(){
   if(state!=="playing"&&state!=="paused")return;
+  resetTouchControls(true);
   modalOpen=true;
   document.getElementById("pause").classList.add("hidden");
   document.getElementById("invModal").classList.remove("hidden");
@@ -4315,6 +4375,7 @@ function npcQuestReady(n){
   return false;
 }
 function openDialogue(n){
+  resetTouchControls(true);
   currentNpc=n;modalOpen=true;
   document.getElementById("dialogueModal").classList.remove("hidden");
   document.getElementById("dialoguePortrait").src="assets/sprites/personagens-npc-"+n.id+".webp";
@@ -5109,7 +5170,7 @@ function update(dt,now){
   if(tutorialStage===0&&stats.time>9){tutorialStage=1;
     toast("🗺️ Siga o marcador laranja no minimapa — ou explore livre.",4);}
   else if(tutorialStage===1&&stats.time>24){tutorialStage=2;
-    toast(isTouch?"🔨 Construa, abra o inventário e agache para se esconder.":"🔨 B constrói base · I inventário · C agacha furtivo · sobreviventes com ! têm missões.",4.5);}
+    toast(isTouch?"🔨 Botão MIRA dá zoom no rifle. Construa, abra o inventário e agache para se esconder.":"🔨 B constrói base · I inventário · C agacha furtivo · sobreviventes com ! têm missões.",4.5);}
   /* entrada de movimento */
   var ix=0,iy=0;
   if(keys["a"]||keys["arrowleft"])ix-=1;
@@ -5120,7 +5181,7 @@ function update(dt,now){
   if(stickL.mag>0.14){ix=stickL.x;iy=stickL.y;wantRun=stickL.mag>0.86;}
   var ilen=Math.sqrt(ix*ix+iy*iy);
   if(ilen>1){ix/=ilen;iy/=ilen;ilen=1;}
-  if(stickR.mag>0.22){
+  if(stickR.mag>0.20){ /* zona morta da mira; empurrar NAO atira mais */
     var wd=worldDirFromScreen(stickR.x,stickR.y);
     player.aimTarget=Math.atan2(wd.y,wd.x);
   }else if(!isTouch){
@@ -5131,17 +5192,16 @@ function update(dt,now){
     var wd3=worldDirFromScreen(ix,iy);
     player.aimTarget=Math.atan2(wd3.y,wd3.x);
   }
-  aiming=aiming||(isTouch&&stickR.mag>0.88&&player.weapon==="rifle");
-  if(isTouch&&stickR.mag<=0.88)aiming=false;
+  if(isTouch)aiming=touchAim; /* zoom pelo botao MIRA, nao pelo joystick */
   /* ===== estado de mira: segurar e mirar antes de atirar =====
      Joystick direito, botao direito, clique ou mover o mouse levantam
      a arma (aimK 0->1 em ~150ms); soltar abaixa suave. O tiro so sai
      com a arma levantada, sem travar: segurar o gatilho atira assim
      que ela chega na mira. */
   mouse.aimHold=Math.max(0,(mouse.aimHold||0)-dt);
-  var firingInput=(mouse.down||stickR.mag>0.62)&&!player.riding&&!buildMode.on;
+  var firingInput=(mouse.down||touchFire)&&!player.riding&&!buildMode.on;
   var wantAim=!player.riding&&!buildMode.on&&
-    (stickR.mag>0.22||aiming||mouse.down||(!isTouch&&(mouse.aimHold||0)>0));
+    (stickR.mag>0.20||aiming||mouse.down||touchFire||(!isTouch&&(mouse.aimHold||0)>0));
   player.wantAim=wantAim;
   var aimTargetK=wantAim?1:(player.reloadT>0&&!player.riding?0.55:0);
   player.aimK=damp(player.aimK||0,aimTargetK,
@@ -5185,7 +5245,7 @@ function update(dt,now){
        no proprio golpe); o gatilho segurado nao e consumido antes */
     var aimReady=cw.kind==="melee"||(player.aimK||0)>=0.85;
     if(aimReady){
-      if(cw.auto||cw.kind==="melee"||!player.triggerHeld)fireWeapon();
+      if(cw.auto||cw.kind==="melee"||touchFire||!player.triggerHeld)fireWeapon();
       player.triggerHeld=true;
     }
   }else player.triggerHeld=false;

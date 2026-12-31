@@ -457,3 +457,81 @@
     body.touch #buildBar{left:8px;right:98px;bottom:calc(104px + var(--bottom-padding,0px));
       grid-template-columns:repeat(5,1fr);max-height:52vh;padding:7px;gap:6px}
   }
+
+  /* ---------- Etapa 2: mirar e atirar separados no celular ----------
+     Joystick direito so mira. Botao vermelho grande de tiro ao lado
+     dele (polegar direito, sem cobrir o joystick) e botao MIRA
+     liga/desliga o zoom. Nada disso aparece no PC. */
+  #tFire,#tAim{display:none;position:fixed;z-index:6;border-radius:50%;
+    flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    font-family:inherit;font-weight:800;letter-spacing:.08em;cursor:pointer;
+    touch-action:none;-webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent}
+  #tFire span,#tAim span{font-size:10px;line-height:1;pointer-events:none}
+  #tFire{width:84px;height:84px;right:142px;bottom:calc(30px + var(--bottom-padding,0px));
+    border:2.5px solid rgba(255,217,143,.75);color:#fff7e8;
+    background:radial-gradient(circle at 35% 30%,rgba(224,87,63,.92),rgba(150,38,26,.92));
+    box-shadow:0 6px 18px rgba(0,0,0,.5)}
+  #tFire.hot{background:radial-gradient(circle at 35% 30%,#ffb454,#e0573f);
+    transform:scale(.94)}
+  #tAim{width:56px;height:56px;right:242px;bottom:calc(44px + var(--bottom-padding,0px));
+    border:2px solid rgba(255,230,190,.45);color:#f2ead8;
+    background:rgba(16,18,32,.66)}
+  #tAim.on{border-color:#ffb454;background:rgba(255,160,60,.5);color:#fff7e8}
+  body.touch.playing #tFire,body.touch.playing #tAim{display:flex}
+  body.building #tFire,body.building #tAim{display:none}
+  /* alvos de toque de ~44px e menu de acoes em grade 2 colunas */
+  #touchBtns{width:94px;gap:6px}
+  .tBtn{width:44px;height:44px}
+  .tBtn.wide{width:94px;height:36px}
+  #touchMore{flex-direction:row;flex-wrap:wrap;width:94px;gap:6px}
+  #touchMore.on{display:flex}
+
+  @media (max-width:700px),(max-height:500px){
+    .iconBtn{width:44px;height:44px}
+    #touchBtns{gap:6px;width:94px}
+    .tBtn{width:44px;height:44px}
+    .tBtn.wide{width:94px;height:36px}
+  }
+  /* celular em pe: vitais/obj/minimapa no topo sem se cobrir;
+     arma acima do joystick esquerdo; tiro/mira na faixa de baixo */
+  @media (max-width:700px){
+    #minimapWrap{top:calc(58px + env(safe-area-inset-top,0px))}
+    #objective{top:calc(92px + env(safe-area-inset-top,0px))}
+    #bossBar{top:calc(184px + env(safe-area-inset-top,0px))}
+    #toast{top:calc(248px + env(safe-area-inset-top,0px))}
+    .stick{width:88px;height:88px}
+    #stickL{left:10px;bottom:calc(14px + var(--bottom-padding,0px))}
+    #stickR{right:10px;bottom:calc(14px + var(--bottom-padding,0px))}
+    #tFire{width:78px;height:78px;right:102px;bottom:calc(14px + var(--bottom-padding,0px))}
+    #tAim{width:54px;height:54px;right:196px;bottom:calc(24px + var(--bottom-padding,0px))}
+    #touchBtns{right:8px;bottom:calc(110px + var(--bottom-padding,0px))}
+    body.touch #weapon{left:8px;right:auto;transform:none;
+      bottom:calc(110px + var(--bottom-padding,0px));
+      width:min(180px,calc(100vw - 216px));padding:7px 9px;display:block}
+    body.touch #items{margin-top:6px;gap:6px;flex-wrap:wrap}
+    body.touch .itemBtn{width:44px;height:44px}
+    body.touch .itemBtn img{width:32px;height:32px}
+    #interactTip{bottom:calc(254px + var(--bottom-padding,0px))}
+    body.touch #buildBar{left:8px;right:108px;bottom:calc(110px + var(--bottom-padding,0px))}
+  }
+  /* celular deitado: faixa de baixo livre p/ os polegares,
+     botoes de acao a direita sem encostar no minimapa */
+  @media (max-height:500px){
+    #minimapWrap{top:calc(56px + env(safe-area-inset-top,0px))}
+    #objective{left:164px;width:min(320px,34vw);max-width:min(320px,34vw)}
+    #bossBar{left:164px;right:150px}
+    #toast{top:calc(128px + env(safe-area-inset-top,0px))}
+    body.touch #items{flex-wrap:wrap}
+    .stick{width:88px;height:88px}
+    #stickL{left:10px;bottom:calc(10px + var(--bottom-padding,0px))}
+    #stickR{right:10px;bottom:calc(10px + var(--bottom-padding,0px))}
+    #tFire{width:72px;height:72px;right:106px;bottom:calc(10px + var(--bottom-padding,0px))}
+    #tAim{width:52px;height:52px;right:192px;bottom:calc(20px + var(--bottom-padding,0px))}
+    #touchBtns{right:6px;bottom:calc(106px + var(--bottom-padding,0px))}
+    body.touch #weapon{left:50%;transform:translateX(-50%);
+      bottom:calc(8px + var(--bottom-padding,0px));
+      width:min(210px,calc(100vw - 430px));display:block}
+    body.touch .itemBtn{width:40px;height:40px}
+    body.touch #buildBar{left:8px;right:108px;bottom:calc(106px + var(--bottom-padding,0px))}
+  }
