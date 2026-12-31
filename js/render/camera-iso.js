@@ -31,10 +31,11 @@ EM.render.CameraIso.prototype.seguir = function (tx, ty, dt, rate) {
   this.zoom += (this.zoomAlvo - this.zoom) * k;
 };
 
-/* aplica a câmera num container Pixi: centro da tela = alvo */
-EM.render.CameraIso.prototype.aplicar = function (container, largura, altura) {
+/* aplica a câmera num container Pixi: centro da tela = alvo
+   (ox, oy = tremor/impacto da câmera, em px de tela — Etapa 2) */
+EM.render.CameraIso.prototype.aplicar = function (container, largura, altura, ox, oy) {
   var c = this.projetar(this.x, this.y, 0);
   container.scale.set(this.zoom);
-  container.position.set(largura / 2 - c.x * this.zoom,
-                         altura / 2 - c.y * this.zoom);
+  container.position.set(largura / 2 - c.x * this.zoom + (ox || 0),
+                         altura / 2 - c.y * this.zoom + (oy || 0));
 };

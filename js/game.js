@@ -48,7 +48,9 @@ var PROMPT_TEXT = [
 document.getElementById("promptText").value = PROMPT_TEXT;
 
 /* ================= núcleo ================= */
-var canvas=document.getElementById("game"),ctx=canvas.getContext("2d",{alpha:false});
+/* alpha:true p/ o mundo Pixi (canvas embaixo, Etapa 2) aparecer;
+   sem Pixi, drawGround pinta o fundo opaco como antes */
+var canvas=document.getElementById("game"),ctx=canvas.getContext("2d",{alpha:true});
 var lightCanvas=document.createElement("canvas"),lctx=lightCanvas.getContext("2d");
 var W=0,H=0,RS=1,LS=0.5,ZOOM=1,baseZoom=1,zoomTarget=1;
 /* ===== otimizacao: presets de graficos (baixo/medio/alto) =====
@@ -120,7 +122,7 @@ function glInit(){
     cv.style.display="none";
     ["engineTag","engineTag2"].forEach(function(id){
       var t=document.getElementById(id);
-      if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + Canvas leve";});
+      if(t)t.textContent="⚙️ v20 · PixiJS · Etapa 2 (mundo) + Canvas leve";});
     return;
   }
   GL.canvas=cv;
@@ -191,13 +193,13 @@ function glInit(){
   cv.addEventListener("webglcontextlost",function(ev){
     ev.preventDefault();GL.ok=false;cv.style.display="none";
     var t=document.getElementById("engineTag");
-    if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + Canvas";
+    if(t&&!pixiMundoOn)t.textContent="⚙️ v20 · PixiJS · Etapa 2 (mundo) + Canvas";
   });
   GL.ok=true;
   glResize(q().gl);
   ["engineTag","engineTag2"].forEach(function(id){
     var t=document.getElementById(id);
-    if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + WebGL2";});
+    if(t)t.textContent="⚙️ v20 · PixiJS · Etapa 2 (mundo) + luz WebGL2";});
 }
 function glBegin(){GL.nL=0;GL.nC=0;}
 function glLight(x,y,r,cut,warm){
@@ -2481,8 +2483,26 @@ function drawStructure(st,now,ghost){
   }
   ctx.restore();
 }
+/* fumaca das chamines: no desenho Canvas ela nascia dentro do
+   drawEnterable; com o mundo no Pixi (Etapa 2), nasce daqui */
+function fumacaChamines(now){
+  for(var i=0;i<ENTERABLES.length;i++){
+    var b=ENTERABLES[i];
+    if(b.label!=="casa"&&b.label!=="cabana"&&b.label!=="casa bairro")continue;
+    if((b._a===undefined?1:b._a)<=0.6)continue;
+    if(!inView(b.x+b.w/2,b.y+b.h/2,700))continue;
+    if(Math.random()>=1-Math.exp(-frameDt*4.2))continue;
+    var width=(b.w+b.h)/2*1.12,sh=width*sprAspect(b.spr);
+    spawnParticle(b.x+b.w*0.74,b.y+b.h*0.28,sh*0.94,rand(4,16),rand(-4,4),
+      rand(24,40),rand(1.6,2.6),2.6,rand(7,13),"rgba(190,195,205,0.5)",-12,true);
+  }
+}
 /* ================= render principal ================= */
 var muzzleT=0,muzzleScale=1,shake=0,camKick={x:0,y:0};
+/* Etapa 2: mundo desenhado pelo Pixi (js/mundo/mundo.js). Quando
+   ligado, o Canvas nao desenha chao nem objetos do mundo — so
+   personagens, itens, efeitos e luz, por cima do canvas Pixi. */
+var pixiMundoOn=false,pixiMundoDraw=null,_shakeOff={x:0,y:0};
 var drawPool=[],drawList=[]; /* itens de desenho reutilizados entre quadros */
 var REDUCED_MOTION=!!(window.matchMedia&&
   matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -2492,8 +2512,19 @@ function render(now){
   var shAmp=shake*(REDUCED_MOTION?0.3:1);
   var shx=shAmp>0?(Math.sin(now*67)*0.55+rand(-0.45,0.45))*shAmp:0;
   var shy=shAmp>0?(Math.cos(now*59)*0.55+rand(-0.45,0.45))*shAmp:0;
-  ctx.save();ctx.translate(shx+camKick.x,shy+camKick.y);
-  drawGround(now);
+  _shakeOff.x=shx+camKick.x;_shakeOff.y=shy+camKick.y;
+  if(pixiMundoOn&&pixiMundoDraw){
+    computeViewRect();
+    pixiMundoDraw(now,frameDt); /* mundo Pixi, mesmo quadro/camera */
+    ctx.clearRect(0,0,W,H);
+    ctx.save();ctx.translate(shx+camKick.x,shy+camKick.y);
+    /* detalhes dinamicos do chao seguem no Canvas por enquanto */
+    drawWaterSparkle(now);drawMarkings(now);drawPuddles(now);
+    fumacaChamines(now);
+  }else{
+    ctx.save();ctx.translate(shx+camKick.x,shy+camKick.y);
+    drawGround(now);
+  }
   /* profundidade isometrica: chave = x+y da base (pes/borda frontal).
      Quem esta ao sul/leste desenha depois (na frente); norte/oeste,
      antes (atras) — com fade nos objetos altos. p desempata. */
@@ -2551,6 +2582,11 @@ function render(now){
   drawables.sort(function(a,b){return (a.d-b.d)||(a.p-b.p)});
   for(var di=0;di<dn;di++){
     var it2=drawables[di],o2=it2.obj;
+    /* Etapa 2: estaticos, caixas, nos, tambores, construcoes, moto,
+       carro e armadilhas ja foram desenhados pelo Pixi (mundo.js) */
+    if(pixiMundoOn&&(it2.kind===0||it2.kind===1||it2.kind===2||
+       it2.kind===4||it2.kind===6||it2.kind===7||it2.kind===8||
+       it2.kind===9))continue;
     switch(it2.kind){
       case 0:drawStatic(o2,now);break;
       case 1:drawCrate(o2,now);break;
@@ -5648,7 +5684,7 @@ function perfTick(rawDt,workMs){
     var el=document.getElementById("fpsTag");
     if(el){
       el.textContent="FPS "+Math.round(PERF.fps)+" · méd "+Math.round(PERF.fpsAvg)+
-        " · "+(GL.ok?"WebGL2":"Canvas");
+        " · "+(pixiMundoOn?"Pixi mundo":(GL.ok?"WebGL2 luz":"Canvas"));
       el.className=PERF.fpsAvg>=50?"":(PERF.fpsAvg>=30?"warn":"bad");
     }
   }
@@ -5677,12 +5713,26 @@ function frame(t){
 }
 requestAnimationFrame(frame);
 
-/* ===== Ponte de leitura para o motor Pixi (Etapa 1) =====
-   Só leitura: estado, câmera e lista de sprites. Nenhuma
-   função, controle ou salvamento muda por causa disto. */
+/* ===== Ponte para o motor Pixi (Etapa 2) =====
+   Leitura do estado + o interruptor do mundo Pixi. Colisao,
+   funcoes, controles e salvamento nao mudam por causa disto:
+   o modulo js/mundo/mundo.js so desenha, reaproveitando as
+   mesmas regras de piso, sombra, vento e fade daqui. */
 window.EstradaMorta={
-  versao:"v19",
+  versao:"v20",
   estado:function(){return state;},
   camera:function(){return {x:cam.x,y:cam.y,zoom:ZOOM};},
-  sprites:SPRITE_NAMES.slice()
+  sprites:SPRITE_NAMES.slice(),
+  definirMundoPixi:function(on,fn){pixiMundoOn=!!on;pixiMundoDraw=fn||null;},
+  mundo:function(){
+    return {statics:statics,crates:crates,nodes:nodes,barrels:barrels,
+      structures:structures,traps:traps,moto:moto,car:car,player:player,
+      cam:cam,zoom:ZOOM,W:W,H:H,viewRect:viewRect,state:state,
+      shake:_shakeOff,quality:settings.quality,sombras:q().shadows,
+      buildDefs:BUILD_DEFS,crateSpr:CRATE_SPR,rarity:RARITY_COLORS};
+  },
+  util:{hash:hash,tileKind:tileKind,floorSprite:floorSprite,
+    shadowVec:shadowVec,windGust:windGust,playerBehind:playerBehind,
+    fadeAlpha:fadeAlpha,playerInside:playerInside,
+    screenDirFromWorld:screenDirFromWorld}
 };

@@ -25,19 +25,30 @@ O progresso salva sozinho no navegador (`localStorage`, chave
 
 A arma só atira depois de levantada na mira — mirar antes de atirar.
 
-## Migração para PixiJS v8 — Etapa 1 (v19, branch `motor-pixi`)
+## Migração para PixiJS v8 — Etapa 2 (v20, branch `motor-pixi`)
 
-Base do motor novo, sem quebrar nada: **PixiJS v8.24.0** (versão travada,
-via CDN jsDelivr) sobe em WebGL ao lado do jogo atual, carrega as 76
-imagens como texturas com barra de progresso no menu e desenha uma cena
-isométrica de prova atrás do menu, com câmera isométrica suave seguindo a
-câmera do jogo. Ao jogar, a cena Pixi dorme e quem desenha a partida é o
-motor atual — funções, controles e salvamento (`estradaMortaSaveV3`)
-intactos. Sem rede/WebGL, a base se desliga e o jogo roda como antes.
-O menu mostra o indicador **v19 · PixiJS**.
+O **mundo** agora é desenhado pelo **PixiJS v8.24.0** (versão travada, via
+CDN jsDelivr) em WebGL, no módulo `js/mundo/mundo.js`: chão em blocos por
+zona (reaproveitando as regras de piso da lógica atual) com pontes,
+prédios exploráveis, capela, casas e todos os objetos estáticos e
+dinâmicos do mundo (árvores, lápides, cercas, postes, carros, móveis,
+caixas, construções, moto, carro, armadilhas) como sprites com ordenação
+por profundidade (`zIndex` = x+y), desenho só do que está visível
+(culling) e fade dos objetos altos quando o jogador está atrás.
 
-Próximas etapas (uma por vez, com teste): 2 mundo em Pixi, 3 personagens
-animados, 4 luz, 5 efeitos, 6 desempenho (atlas, pooling, 60 FPS).
+Personagens, zumbis, itens com brilho, projéteis, partículas, luz e clima
+continuam no Canvas por cima do canvas Pixi (Etapas 3–5). O desenho do
+mundo roda dentro do loop do jogo, no mesmo quadro e com a mesma câmera e
+tremor. Colisão, funções, controles e salvamento (`estradaMortaSaveV3`)
+não mudam. Enquanto as texturas carregam — ou sem rede/WebGL — quem
+desenha tudo é o motor atual, como antes. O menu mostra o indicador
+**v20 · PixiJS** e o contador de FPS mostra **Pixi mundo**.
+
+Etapa 1 (v19) foi a base: PixiJS em WebGL ao lado do jogo, carregamento
+das 76 imagens com barra e câmera isométrica suave.
+
+Próximas etapas (uma por vez, com teste): 3 personagens animados, 4 luz,
+5 efeitos, 6 desempenho (atlas, pooling, 60 FPS).
 
 ## Motor Estrada 2
 

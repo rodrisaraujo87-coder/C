@@ -458,11 +458,12 @@
       grid-template-columns:repeat(5,1fr);max-height:52vh;padding:7px;gap:6px}
   }
 
-  /* ---------- Etapa 1: base PixiJS v8 (WebGL) atrás do menu ---------- */
-  #pixiStage{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden;
-    opacity:1;transition:opacity .45s}
+  /* ---------- Etapa 2: mundo PixiJS v8 (WebGL) embaixo do jogo ----------
+     O Pixi desenha chão, prédios e objetos; o canvas do jogo (transparente
+     quando o Pixi está ativo) desenha personagens, itens e luz por cima. */
+  #pixiStage{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
   #pixiStage canvas{display:block;width:100%;height:100%}
-  #pixiStage.oculto{opacity:0}
+  #game{z-index:1}
   #pixiLoad{margin-top:14px;padding:10px 12px;border-radius:10px;
     background:rgba(255,255,255,.05);border:1px solid rgba(255,214,150,.2);
     font-size:12.5px;font-weight:800;color:#ffd98f;text-align:left}

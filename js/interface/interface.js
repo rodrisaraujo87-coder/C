@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   Estrada Morta — interface/interface.js  (Etapa 1 · PixiJS v8)
+   Estrada Morta — interface/interface.js  (Etapa 2 · PixiJS v8)
    Interface continua em HTML/CSS (HUD, menus, joysticks em
    index.html + css/style.css) — ela não muda na migração.
    Este módulo cuida, por enquanto, da barra de carregamento
@@ -9,7 +9,7 @@
 window.EM = window.EM || {};
 
 EM.interface = {
-  etapa: 1,
+  etapa: 2,
   /* atualiza a barra do menu: pct 0..100 + texto de estado */
   progressoPixi: function (pct, texto) {
     var fill = document.getElementById("pixiLoadFill");
