@@ -57,9 +57,9 @@ var W=0,H=0,RS=1,LS=0.5,ZOOM=1,baseZoom=1,zoomTarget=1;
 var QUALITY={
   baixo:{dpr:1,   maxPx:900000, light:0.32,gl:0.5, particles:0.35,particleCap:220,
          shadows:false,outline:false,rim:false,warm:false,rain:55, fog:0.5, smooth:"low",   chunkScale:0.8},
-  medio:{dpr:1.3, maxPx:1500000,light:0.4, gl:0.6,particles:0.65,particleCap:380,
-         shadows:true, outline:true, rim:false,warm:true, rain:100,fog:0.75,smooth:"medium",chunkScale:0.95},
-  alto: {dpr:1.75,maxPx:2600000,light:0.5, gl:0.85,particles:1,   particleCap:560,
+  medio:{dpr:1.15,maxPx:1100000,light:0.34,gl:0.55,particles:0.5,particleCap:300,
+         shadows:true, outline:true, rim:false,warm:true, rain:70, fog:0.6, smooth:"low",   chunkScale:0.85},
+  alto: {dpr:1.5, maxPx:2000000,light:0.46,gl:0.8, particles:1,   particleCap:560,
          shadows:true, outline:true, rim:true, warm:true, rain:150,fog:1,   smooth:"medium",chunkScale:1.05}
 };
 function q(){return QUALITY[(typeof settings!=="undefined"&&settings.quality)||"alto"]||QUALITY.alto;}
@@ -81,12 +81,13 @@ function resize(){
   lightCanvas.width=Math.max(2,Math.round(W*LS));
   lightCanvas.height=Math.max(2,Math.round(H*LS));
   if(typeof glResize==="function")glResize(preset.gl);
-  baseZoom=W<700?0.8:(W>1500?1.08:0.95);
+  baseZoom=W<700?0.88:(W>1500?1.08:0.95);
   if(ZOOM===1)ZOOM=baseZoom;
   zoomTarget=baseZoom;
 }
 window.addEventListener("resize",resize);
 window.addEventListener("orientationchange",function(){setTimeout(resize,60);});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",resize);
 resize();
 
 /* ================= MOTOR ESTRADA 2 — iluminacao dinamica WebGL2 =================
@@ -352,8 +353,19 @@ var MAX_SPRITE_PX=640;
         pg.drawImage(img,0,0);
         pg.globalCompositeOperation="destination-out";
         pg.fillStyle="#000";
-        var L=[[0,.295],[.305,.265],[.345,.40],[.30,.585],[.15,.66],[0,.64]];
-        var R=[[1,.295],[.755,.275],[.715,.42],[.785,.585],[.93,.655],[1,.62]];
+        /* poligono por frame: os 4 frames tem poses/larguras diferentes;
+           o mesmo recorte deixava dedos soltos (frame 2) e ombro reto */
+        var frameNo=parseInt(name.slice(-1),10)||1;
+        var MASKS={
+          1:{L:[[0,.30],[.30,.26],[.345,.40],[.30,.585],[.14,.665],[0,.645]],
+             R:[[1,.30],[.755,.27],[.715,.42],[.785,.585],[.93,.66],[1,.625]]},
+          2:{L:[[0,.30],[.315,.26],[.36,.41],[.315,.60],[.10,.705],[0,.69]],
+             R:[[1,.30],[.735,.27],[.70,.42],[.77,.60],[.92,.675],[1,.64]]},
+          3:{L:[[0,.30],[.30,.26],[.345,.40],[.30,.585],[.14,.665],[0,.645]],
+             R:[[1,.30],[.755,.27],[.715,.42],[.785,.585],[.93,.66],[1,.625]]},
+          4:{L:[[0,.30],[.27,.27],[.315,.42],[.27,.59],[.10,.66],[0,.63]],
+             R:[[1,.30],[.72,.26],[.685,.41],[.75,.585],[.90,.665],[1,.635]]}};
+        var L=MASKS[frameNo].L,R=MASKS[frameNo].R;
         [L,R].forEach(function(poly){
           pg.beginPath();
           poly.forEach(function(pt,i){
@@ -417,6 +429,29 @@ function sprAspect(name){
 /* Desenha o sprite ancorado pelo centro horizontal e pela base.
    w ou h pode ser null (calcula pela proporcao). opts: flip, flipY,
    variant, alpha, rot, squash (escala vertical), crop (fracao do topo). */
+/* Contorno pre-composto uma unica vez por sprite/espelho. Antes eram
+   9 drawImage por personagem (silhueta x4 + rim x4 + arte) a cada
+   quadro — o maior custo do Medio no celular. Agora e 1 so. */
+function outlinedImg(name,flip){
+  var rec=SPR[name];
+  if(!rec||!rec.ready)return null;
+  var key="outline"+(flip?"F":"");
+  if(rec.variants[key])return rec.variants[key];
+  var base=sprImg(name,flip,null),sil=sprImg(name,flip,"sil"),
+      rim=sprImg(name,flip,"rim");
+  if(!base||!sil)return null;
+  var pad=4,c=document.createElement("canvas");
+  c.width=base.width+pad*2;c.height=base.height+pad*2;
+  var g=c.getContext("2d");
+  if(rim){g.globalAlpha=0.20;
+    g.drawImage(rim,pad,pad-3);g.drawImage(rim,pad-2,pad-2);g.drawImage(rim,pad+2,pad-2);}
+  g.globalAlpha=0.58;
+  g.drawImage(sil,pad+2,pad);g.drawImage(sil,pad-2,pad);
+  g.drawImage(sil,pad,pad+2);g.drawImage(sil,pad,pad-2);
+  g.globalAlpha=1;g.drawImage(base,pad,pad);
+  rec.variants[key]=c;
+  return c;
+}
 function drawSpr(name,cx,baseY,w,h,opts){
   opts=opts||{};
   var img=sprImg(name,opts.flip,opts.variant);
@@ -424,6 +459,11 @@ function drawSpr(name,cx,baseY,w,h,opts){
   var iw=img.width,ih=img.height;
   if(w==null)w=h*iw/ih;
   if(h==null)h=w*ih/iw;
+  var outPad=0;
+  if(opts.outline&&q().outline&&!opts.variant&&!opts.crop){
+    var oi=outlinedImg(name,opts.flip);
+    if(oi){img=oi;outPad=4;} /* pad em px da fonte, convertido abaixo */
+  }
   ctx.save();
   if(opts.alpha!==undefined)ctx.globalAlpha=opts.alpha;
   ctx.translate(cx,baseY);
@@ -435,21 +475,13 @@ function drawSpr(name,cx,baseY,w,h,opts){
   if(opts.squash||opts.scaleX)ctx.scale(opts.scaleX||1,opts.squash||1);
   var ax=-w*(opts.anchorX===undefined?0.5:opts.anchorX),
       ay=-h*(opts.anchor===undefined?1:opts.anchor);
+  if(outPad){ /* compensa a margem do contorno pre-composto */
+    ax-=outPad*w/iw;ay-=outPad*h/ih;
+    w=w*(iw+outPad*2)/iw;h=h*(ih+outPad*2)/ih;
+  }
   function blit(im,dx,dy){
     if(opts.crop)ctx.drawImage(im,0,0,iw,ih*opts.crop,-w/2+dx,-h*opts.crop+dy,w,h*opts.crop);
     else ctx.drawImage(im,ax+dx,ay+dy,w,h);
-  }
-  /* contorno sutil (Etapa 4): silhueta escura + fio de luz quente atras
-     do sprite, so ~1px, para destacar do fundo sem virar desenho animado */
-  if(opts.outline&&q().outline){
-    var baseA=opts.alpha===undefined?1:opts.alpha,o=opts.outline;
-    var rim=sprImg(name,opts.flip,"rim"),sil=sprImg(name,opts.flip,"sil");
-    var dirs=[[o,0],[-o,0],[0,o],[0,-o]];
-    if(rim&&opts.rimA&&q().rim){ctx.globalAlpha=baseA*opts.rimA;
-      for(var di=0;di<4;di++)blit(rim,dirs[di][0]*1.7,dirs[di][1]*1.7);}
-    if(sil){ctx.globalAlpha=baseA*(opts.silA===undefined?0.55:opts.silA);
-      for(var dj=0;dj<4;dj++)blit(sil,dirs[dj][0],dirs[dj][1]);}
-    ctx.globalAlpha=baseA;
   }
   blit(img,0,0);
   ctx.restore();
@@ -1873,14 +1905,25 @@ function drawPerson(e,kind,now,zOff){
   var flip=e._flip;
   if(type==="crawler")flip=!flip; /* o rastejante ja nasce virado para a esquerda */
   var brute=type==="brute"||type==="boss",sv=shadowVec();
-  var name,h,w=null;
+  var name,h,w=null,anchorX=0.5,frameFlip=false;
   if(kind==="player"){
-    var fr=e.moving&&!e.riding?(Math.floor(e.walk*1.15)%4)+1:2;
-    name="personagens-jogador-"+fr;h=PERSON_H*z;
+    /* Ciclo de passada corrigido: o frame 4 da folha esta virado para
+       o lado OPOSTO (era o personagem "virando" a cada 4 frames e
+       mancando). Espelhado, ele vira a passada contraria certa:
+       passada / passagem / passada oposta / passagem.
+       anchorX alinha a bacia de cada frame (larguras diferentes
+       faziam o corpo tremer de um frame para o outro). */
+    var CYCLE=[{n:1,f:false,a:0.493},{n:2,f:false,a:0.558},
+               {n:4,f:true, a:0.466},{n:2,f:false,a:0.558}];
+    var ci=(e.moving&&!e.riding)?(Math.floor(e.walk*2.2)%4):1;
+    var cf=CYCLE[ci];
+    name="personagens-jogador-"+cf.n;h=PERSON_H*z;
+    frameFlip=cf.f;anchorX=cf.a;
+    if(flip)anchorX=1-anchorX;
   }else if(kind==="npc"){name="personagens-npc-"+e.id;
     h=(e.id==="ze"?94:e.id==="marta"?89:91)*z;}
   else{name=ZOMBIE_SPR[type];h=(ZOMBIE_H[type]||88)*z;}
-  if(type==="crawler"){w=118*z;h=w*sprAspect(name);}
+  if(type==="crawler"){w=86*z;h=w*sprAspect(name);} /* era 118: maior que o jogador */
   /* amplitude do passo sobe/desce suave: nada de ligar/desligar seco */
   e.stepAmp=damp(e.stepAmp||0,(e.moving&&e.deadT<=0)?1:0,e.moving?7:9,frameDt);
   var amp=e.stepAmp;
@@ -1910,6 +1953,11 @@ function drawPerson(e,kind,now,zOff){
       rot+=Math.sin(now*0.6)*0.008*idleK;
     }
     rot+=(e.lean||0); /* inclinacao ao acelerar/mudar de direcao/correr */
+    if(!e.riding&&amp>0.01){ /* corpo entra no rumo: nao desliza de frente */
+      rot+=sd.x*0.055*amp*(0.6+0.4*runK);
+      skewX+=sd.x*0.030*amp;
+      offY+=sd.y*1.6*z*amp; /* subindo encolhe, descendo abre */
+    }
     if(!e.riding)rot+=sdAim.x*0.055*aimEase; /* tronco entra na mira */
     if(!e.riding&&crouchK>0.01){
       squash*=1-0.16*crouchK;rot+=(flip?-0.07:0.07)*crouchK;offY+=2.2*crouchK*z;
@@ -2047,7 +2095,7 @@ function drawPerson(e,kind,now,zOff){
       /* corpo e arma giram juntos: a arma continua ancorada na mao */
       ctx.save();ctx.translate(p.x,p.y+3*z);ctx.rotate(fallRot);
       ctx.translate(-p.x,-(p.y+3*z));
-      drawSpr(name,p.x,p.y+3*z,w,h,{flip:flip,alpha:fade,outline:1.15,silA:0.52,rimA:0.34});
+      drawSpr(name,p.x,p.y+3*z,w,h,{flip:flip,alpha:fade,outline:1.15,anchorX:flip?0.442:0.558});
       if(player.hasFuel)
         drawSpr("itens-galao",p.x+(flip?14:-14)*z,p.y+3*z-30*z,null,30*z,{flip:flip,alpha:fade});
       drawPlayerWeapon(e,p,sdAim,now,p.y+3*z,flip,1);
@@ -2074,8 +2122,10 @@ function drawPerson(e,kind,now,zOff){
   }
   var outlineOpts=kind==="player"?{outline:1.15,silA:0.52,rimA:0.34}
                 :(kind==="zombie"&&nearPlayer)?{outline:1.15,silA:0.58,rimA:0.16}:{};
+  var sprFlip=kind==="player"?(flip!==frameFlip):flip;
   var drawn=drawSpr(name,bx,baseY,w,h,Object.assign(
-    {flip:flip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,alpha:coverA},outlineOpts));
+    {flip:sprFlip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,alpha:coverA,
+     anchorX:anchorX},outlineOpts));
   if(!drawn){
     ctx.fillStyle=kind==="player"?"#2e6a72":kind==="npc"?"#8a5a7a":"#5d6a3a";
     rr(bx-13*z,p.y-58*z,26*z,58*z,8*z,ctx.fillStyle);
@@ -2084,10 +2134,10 @@ function drawPerson(e,kind,now,zOff){
   if(e.hurtT>0){
     var hurtK2=clamp(e.hurtT/0.24,0,1);
     if(hurtK2>0.55)
-      drawSpr(name,bx,baseY,w,h,{flip:flip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,
+      drawSpr(name,bx,baseY,w,h,{flip:sprFlip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,anchorX:anchorX,
         variant:"white",alpha:(hurtK2-0.55)/0.45*0.72*(typeof coverA!=="undefined"?coverA:1)});
     else
-      drawSpr(name,bx,baseY,w,h,{flip:flip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,
+      drawSpr(name,bx,baseY,w,h,{flip:sprFlip,rot:rot,squash:squash,scaleX:scaleX,skewX:skewX,crop:crop,anchorX:anchorX,
         variant:"red",alpha:hurtK2/0.55*0.42*(typeof coverA!=="undefined"?coverA:1)});
   }
   if(type==="spitter"&&e.spitCd<0.45){
@@ -2134,33 +2184,40 @@ function drawHpBar(e,p,h,z){
    tipx/tipy = ponta (boca do cano) para o clarao do tiro.
    A arma gira em torno do punho, e o braco procedural liga o ombro
    ate esse punho: a mao fecha sobre a empunhadura, nada flutua. */
+/* tamanhos proporcionais ao corpo (92): a pistola tinha 33 e parecia
+   uma lamina cinza na mao; pontos de pegada recalibrados na arte */
 var WEAPON_HOLD={
-  pistol:{w:33,gx:0.30,gy:0.60,axis:-0.04,tipx:0.98,tipy:0.18},
-  shotgun:{w:57,gx:0.50,gy:0.47,fx:0.80,fy:0.22,axis:-0.64,tipx:0.97,tipy:0.08},
-  smg:{w:49,gx:0.36,gy:0.78,fx:0.70,fy:0.42,axis:-0.32,tipx:0.96,tipy:0.30},
-  rifle:{w:61,gx:0.40,gy:0.58,fx:0.72,fy:0.28,axis:-0.68,tipx:0.98,tipy:0.06},
-  bow:{w:52,gx:0.52,gy:0.68,axis:-0.86,tipx:0.85,tipy:0.05},
-  axe:{w:46,gx:0.30,gy:0.74,axis:-0.80,tipx:0.86,tipy:0.30},
-  machete:{w:47,gx:0.20,gy:0.80,axis:-0.82,tipx:0.90,tipy:0.12}
+  pistol:{w:26,gx:0.28,gy:0.66,axis:-0.08,tipx:0.96,tipy:0.16},
+  shotgun:{w:52,gx:0.47,gy:0.52,fx:0.75,fy:0.29,axis:-0.68,tipx:0.97,tipy:0.08},
+  smg:{w:42,gx:0.58,gy:0.78,fx:0.82,fy:0.62,axis:-0.32,tipx:0.96,tipy:0.30},
+  rifle:{w:56,gx:0.41,gy:0.61,fx:0.70,fy:0.38,axis:-0.62,tipx:0.98,tipy:0.06},
+  bow:{w:46,gx:0.50,gy:0.65,axis:-0.86,tipx:0.85,tipy:0.05},
+  axe:{w:40,gx:0.32,gy:0.74,axis:-0.73,tipx:0.88,tipy:0.28},
+  machete:{w:40,gx:0.15,gy:0.90,axis:-0.95,tipx:0.88,tipy:0.08}
 };
 /* Braco de verdade, com IK de dois ossos: ombro -> cotovelo -> punho.
    O sprite do jogador nao tem mais bracos desenhados (apagados no
    carregamento), entao estes sao os unicos bracos — e a mao fecha na
    empunhadura de cada arma, em descanso, mirando e atirando.
    Manga da jaqueta com ombreira, costura, punho e luva, nas cores da arte. */
-function drawArm(shX,shY,handX,handY,z,dark,bend){
+function drawArm(shX,shY,handX,handY,z,dark,prefSide){
   var dx=handX-shX,dy=handY-shY;
   var dist=Math.sqrt(dx*dx+dy*dy)||1;
-  var L1=17.5*z,L2=16.5*z,maxD=(L1+L2)*0.985;
+  var L1=15*z,L2=14*z,maxD=(L1+L2)*0.99;
   var hx=handX,hy=handY;
-  if(dist>maxD){hx=shX+dx/dist*maxD;hy=shY+dy/dist*maxD;dist=maxD;}
-  /* cotovelo pela lei dos cossenos; cai para baixo e para tras */
+  if(dist>maxD){hx=shX+dx/dist*maxD;hy=shY+dy/dist*maxD;dist=maxD;dx=hx-shX;dy=hy-shY;}
+  if(dist<6*z){hx=shX+dx/dist*6*z;hy=shY+dy/dist*6*z;dist=6*z;dx=hx-shX;dy=hy-shY;}
+  /* cotovelo pela lei dos cossenos; entre os dois lados possiveis,
+     fica o que cai para fora e para baixo (gravidade), nunca dobrado
+     ao contrario nem atravessando o tronco */
   var cosA=clamp((L1*L1+dist*dist-L2*L2)/(2*L1*dist),-1,1);
   var a1=Math.atan2(dy,dx),a2=Math.acos(cosA);
-  var side=bend||1;
-  var ex=shX+Math.cos(a1+side*a2)*L1,ey=shY+Math.sin(a1+side*a2)*L1;
-  /* cotovelo nunca acima do ombro mirando reto: gravidade manda */
-  if(ey<shY-2*z){ey=shY-2*z;}
+  var prefX=(prefSide||1)*0.75,prefY=0.9;
+  var ex1=shX+Math.cos(a1+a2)*L1,ey1=shY+Math.sin(a1+a2)*L1;
+  var ex2=shX+Math.cos(a1-a2)*L1,ey2=shY+Math.sin(a1-a2)*L1;
+  var score1=(ex1-shX)*prefX+(ey1-shY)*prefY;
+  var score2=(ex2-shX)*prefX+(ey2-shY)*prefY;
+  var ex=score1>=score2?ex1:ex2,ey=score1>=score2?ey1:ey2;
   var sleeve=dark?"#35312c":"#47423b",sleeveHi=dark?"#4a453e":"#5d564c",
       sleeveLo=dark?"#24211e":"#2e2a26";
   ctx.lineCap="round";ctx.lineJoin="round";
@@ -2168,35 +2225,30 @@ function drawArm(shX,shY,handX,handY,z,dark,bend){
     ctx.strokeStyle=color;ctx.lineWidth=w;
     ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
   }
-  /* contorno escuro (mesma leitura do sprite) */
-  seg(shX,shY,ex,ey,11.4*z,"rgba(14,12,10,0.92)");
-  seg(ex,ey,hx,hy,9.6*z,"rgba(14,12,10,0.92)");
-  /* manga: braco mais grosso, antebraco afunilando */
-  seg(shX,shY,ex,ey,9.6*z,sleeve);
-  seg(ex,ey,hx,hy,7.8*z,sleeve);
-  /* sombra embaixo e fio de luz em cima da manga */
-  seg(shX,shY+2.6*z,ex,ey+2.6*z,4.6*z,sleeveLo);
-  seg(ex,ey+2.2*z,hx,hy+2.2*z,3.8*z,sleeveLo);
-  seg(shX,shY-2.9*z,ex,ey-2.9*z,2.4*z,sleeveHi);
-  seg(ex,ey-2.4*z,hx,hy-2.4*z,2.0*z,sleeveHi);
-  /* costura do cotovelo */
-  ctx.strokeStyle="rgba(20,18,15,0.55)";ctx.lineWidth=1.3*z;
-  ctx.beginPath();ctx.arc(ex,ey,4.4*z,0,6.29);ctx.stroke();
-  /* punho da manga (barra escura antes da luva) */
-  var wx=hx-(hx-ex)/(Math.sqrt((hx-ex)*(hx-ex)+(hy-ey)*(hy-ey))||1)*3.4*z;
-  var wy=hy-(hy-ey)/(Math.sqrt((hx-ex)*(hx-ex)+(hy-ey)*(hy-ey))||1)*3.4*z;
-  seg(wx,wy,hx,hy,8.2*z,dark?"#211e1b":"#2b2723");
-  /* ombreira cobrindo a juncao com o torso + alca da mochila */
+  /* manga afunilando, na largura do braco da arte (antes era grossa
+     demais e pendurada reta, parecendo lamina) */
+  seg(shX,shY,ex,ey,8.6*z,"rgba(14,12,10,0.92)");
+  seg(ex,ey,hx,hy,7.2*z,"rgba(14,12,10,0.92)");
+  seg(shX,shY,ex,ey,7.0*z,sleeve);
+  seg(ex,ey,hx,hy,5.8*z,sleeve);
+  seg(shX,shY+2.0*z,ex,ey+2.0*z,3.4*z,sleeveLo);
+  seg(ex,ey+1.7*z,hx,hy+1.7*z,2.8*z,sleeveLo);
+  seg(shX,shY-2.2*z,ex,ey-2.2*z,1.8*z,sleeveHi);
+  seg(ex,ey-1.8*z,hx,hy-1.8*z,1.5*z,sleeveHi);
+  /* punho da manga antes da luva */
+  var fl=Math.sqrt((hx-ex)*(hx-ex)+(hy-ey)*(hy-ey))||1;
+  seg(hx-(hx-ex)/fl*3.2*z,hy-(hy-ey)/fl*3.2*z,hx,hy,6.4*z,dark?"#211e1b":"#2b2723");
+  /* ombreira cobrindo o corte do sprite + alca da mochila */
   ctx.save();ctx.translate(shX,shY);
-  ctx.rotate(Math.atan2(ey-shY,ex-shX)*0.35);
+  ctx.rotate(Math.atan2(ey-shY,ex-shX)*0.30);
   ctx.fillStyle="rgba(14,12,10,0.92)";
-  ctx.beginPath();ctx.ellipse(0,0,7.6*z,6.8*z,0,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.ellipse(0,0,6.4*z,5.8*z,0,0,6.29);ctx.fill();
   ctx.fillStyle=sleeve;
-  ctx.beginPath();ctx.ellipse(0,0,6.8*z,6.0*z,0,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.ellipse(0,0,5.7*z,5.1*z,0,0,6.29);ctx.fill();
   ctx.fillStyle=sleeveHi;
-  ctx.beginPath();ctx.ellipse(-1.2*z,-2.4*z,4.6*z,2.6*z,-0.4,0,6.29);ctx.fill();
-  ctx.strokeStyle="rgba(112,110,74,0.95)";ctx.lineWidth=2.6*z;
-  ctx.beginPath();ctx.moveTo(-4.6*z,-4.2*z);ctx.lineTo(3.4*z,4.6*z);ctx.stroke();
+  ctx.beginPath();ctx.ellipse(-1.0*z,-2.0*z,3.8*z,2.2*z,-0.4,0,6.29);ctx.fill();
+  ctx.strokeStyle="rgba(112,110,74,0.95)";ctx.lineWidth=2.2*z;
+  ctx.beginPath();ctx.moveTo(-3.8*z,-3.6*z);ctx.lineTo(2.8*z,3.9*z);ctx.stroke();
   ctx.restore();
   return {x:hx,y:hy};
 }
@@ -2243,7 +2295,7 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
   /* mao principal: no descanso junto ao quadril, segurando a arma para
      baixo; na mira sobe ao peito, perto do corpo (coronha no ombro nas
      armas longas, braco estendido no arco) */
-  var restX=p.x+sBody*14.5*z,restY=baseY-37*z*squash;
+  var restX=p.x+sBody*12.5*z,restY=baseY-38*z*squash;
   var armSwing=0;
   if(e.moving&&!e.riding&&aimEase<0.9){ /* braco balanca andando */
     armSwing=Math.sin(e.walk*3.61)*(1-aimEase);
@@ -2275,8 +2327,8 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
   }else{
     /* angulo do cano: descanso apontando p/ baixo e p/ frente, mira
        exatamente na direcao do tiro; interpola pelo caminho curto */
-    var restAng=sBody>0?1.08:Math.PI-1.08;
-    if(wid==="bow")restAng=sBody>0?1.35:Math.PI-1.35; /* arco em pe, ao lado */
+    var restAng=sBody>0?0.72:Math.PI-0.72;
+    if(wid==="bow")restAng=sBody>0?1.15:Math.PI-1.15; /* arco em pe, ao lado */
     var curAng=restAng+angDiff(ang,restAng)*aimEase;
     /* correcao do eixo do desenho; some ao mirar p/ cima/baixo, onde
        o espelho troca, para nao dar salto */
@@ -2324,12 +2376,12 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
     return {x:handX+lx*cosr-ly*sinr,y:handY+lx*sinr+ly*cosr};
   }
   /* ombros: o da frente acompanha o lado da mira ao levantar a arma */
-  var shOff=lerp(sBody*9.5,s*9.5,aimEase)*z;
+  var shOff=lerp(sBody*10.5,s*10.5,aimEase)*z;
   var shX=p.x+shOff,shY=baseY-66*z*squash;
-  var sh2X=p.x-lerp(sBody*9,s*9,aimEase)*z,sh2Y=baseY-65*z*squash;
+  var sh2X=p.x-lerp(sBody*10,s*10,aimEase)*z,sh2Y=baseY-65*z*squash;
   /* segunda mao: descansa no quadril oposto (balancando ao andar) e
      sobe para o guarda-mao / cabo / corda conforme a mira levanta */
-  var supRestX=p.x-sBody*13.5*z-armSwing*3.4*z*sBody;
+  var supRestX=p.x-sBody*12.5*z-armSwing*3.4*z*sBody;
   var supRestY=baseY-38*z*squash+Math.abs(Math.cos(e.walk*3.61))*1.3*z*(1-aimEase);
   var supX,supY,supK=aimEase;
   if(longGun){
@@ -2348,8 +2400,13 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
   }
   /* bracos por cima do corpo, por baixo da arma */
   /* cotovelo cai para o lado de fora do corpo (bend pelo lado do ombro) */
-  drawArm(sh2X,sh2Y,supX,supY,z,true,sh2X<p.x?1:-1);
-  drawArm(shX,shY,handX,handY,z,false,shX<p.x?1:-1);
+  var supHand=drawArm(sh2X,sh2Y,supX,supY,z,true,sh2X<p.x?-1:1);
+  var mainHand=drawArm(shX,shY,handX,handY,z,false,shX<p.x?-1:1);
+  /* a arma nasce na mao alcancada pelo IK (nunca flutua alem do braco) */
+  handX=mainHand.x;handY=mainHand.y;supX=supHand.x;supY=supHand.y;
+  drawSpr(w.spr,handX+1.2*z,handY+1.6*z,ww,null,
+    {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy,scaleX:wScaleX,
+     variant:"sil",alpha:0.38});
   drawSpr(w.spr,handX,handY,ww,null,
     {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy,scaleX:wScaleX});
   if(wid==="bow"){
@@ -2790,19 +2847,56 @@ function render(now){
   }
 }
 var _lightCand=[],_lightCandN=0;
+/* Luz pontual: sprite radial em cache (antes: gradiente novo por luz
+   por quadro). destination-out usa o alfa do sprite. */
+var _cutSpr=null;
+function cutSpr(){
+  if(_cutSpr)return _cutSpr;
+  var c=document.createElement("canvas");c.width=c.height=128;
+  var g=c.getContext("2d");
+  var gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,"rgba(0,0,0,1)");gr.addColorStop(0.55,"rgba(0,0,0,0.55)");
+  gr.addColorStop(1,"rgba(0,0,0,0)");
+  g.fillStyle=gr;g.fillRect(0,0,128,128);
+  _cutSpr=c;return c;
+}
 function cutLight(x,y,r,alpha){
-  var g=lctx.createRadialGradient(x,y,0,x,y,r);
-  g.addColorStop(0,"rgba(0,0,0,"+alpha+")");g.addColorStop(1,"rgba(0,0,0,0)");
-  lctx.fillStyle=g;lctx.beginPath();lctx.arc(x,y,r,0,6.29);lctx.fill();
+  lctx.globalAlpha=clamp(alpha,0,1);
+  lctx.drawImage(cutSpr(),x-r,y-r,r*2,r*2);
+  lctx.globalAlpha=1;
+}
+/* Cone da lanterna pre-renderizado com queda angular E radial: era um
+   setor preenchido com borda dura — o triangulo amarelo gigante do
+   video. Agora a borda derrete no escuro. */
+var _coneSpr=null;
+function coneSpr(){
+  if(_coneSpr)return _coneSpr;
+  var W2=256,H2=256,c=document.createElement("canvas");
+  c.width=W2;c.height=H2;
+  var g=c.getContext("2d"),img=g.createImageData(W2,H2),d=img.data;
+  var half=0.42; /* meia-abertura de referencia da textura */
+  for(var y=0;y<H2;y++)for(var x=0;x<W2;x++){
+    var dx=x/W2,dy=(y-H2/2)/(H2/2); /* dx: 0..1 ao longo, dy: -1..1 */
+    var ang=Math.atan2(dy*half,Math.max(dx,0.001));
+    var angK=1-smooth(half*0.25,half,Math.abs(ang));
+    var radK=1-smooth(0.15,1,dx);
+    var nearK=smooth(0,0.06,dx);
+    var a=angK*angK*radK*nearK;
+    var i=(y*W2+x)*4;
+    d[i]=0;d[i+1]=0;d[i+2]=0;d[i+3]=Math.round(255*clamp(a,0,1));
+  }
+  g.putImageData(img,0,0);
+  _coneSpr=c;return c;
 }
 function cutCone(x,y,dir,len,halfAngle,alpha){
   var a=Math.atan2(dir.y,dir.x);
-  var g=lctx.createLinearGradient(x,y,x+dir.x*len,y+dir.y*len);
-  g.addColorStop(0,"rgba(0,0,0,"+alpha+")");g.addColorStop(0.7,"rgba(0,0,0,"+(alpha*0.75)+")");
-  g.addColorStop(1,"rgba(0,0,0,0)");
-  lctx.fillStyle=g;lctx.beginPath();lctx.moveTo(x,y);
-  lctx.arc(x,y,len,a-halfAngle,a+halfAngle);lctx.closePath();lctx.fill();
-  cutLight(x+dir.x*len*0.72,y+dir.y*len*0.72,len*0.34,alpha*0.55);
+  var hgt=len*Math.tan(halfAngle)*2*1.35;
+  lctx.save();
+  lctx.translate(x,y);lctx.rotate(a);
+  lctx.globalAlpha=clamp(alpha,0,1);
+  lctx.drawImage(coneSpr(),0,-hgt/2,len,hgt);
+  lctx.restore();lctx.globalAlpha=1;
+  cutLight(x+dir.x*len*0.66,y+dir.y*len*0.66,len*0.30,alpha*0.4);
 }
 function drawLighting(now){
   var dark=darkness(),t=cyclePhase();
@@ -2819,9 +2913,9 @@ function drawLighting(now){
     glLight(ppG.x,ppG.y,(insideAny()?92:122)*ZOOM,0.5,0.10);
     if(player.flashlight&&!player.riding){
       var sdG=screenDirFromWorld(Math.cos(player.aim),Math.sin(player.aim));
-      var lenG=(player.lanternUp?650:480)*ZOOM;
+      var lenG=(player.lanternUp?500:370)*ZOOM;
       glCone(ppG.x,ppG.y,Math.atan2(sdG.y,sdG.x),lenG,
-             player.lanternUp?0.5:0.4,0.97);
+             player.lanternUp?0.42:0.34,0.82);
       glLight(ppG.x+sdG.x*lenG*0.72,ppG.y+sdG.y*lenG*0.72,lenG*0.34,0.5,0.35);
     }
     if(player.riding){
@@ -2902,7 +2996,7 @@ function drawLighting(now){
   cutLight(pp.x,pp.y,(insideAny()?92:122)*ZOOM,0.5);
   if(player.flashlight&&!player.riding){
     var sd=screenDirFromWorld(Math.cos(player.aim),Math.sin(player.aim));
-    cutCone(pp.x,pp.y,sd,(player.lanternUp?650:480)*ZOOM,player.lanternUp?0.5:0.4,0.97);
+    cutCone(pp.x,pp.y,sd,(player.lanternUp?500:370)*ZOOM,player.lanternUp?0.42:0.34,0.82);
   }
   if(player.riding){
     var veh=player.vehicle==="car"?car:moto;
@@ -2956,20 +3050,26 @@ function drawLighting(now){
   ctx.save();ctx.globalCompositeOperation="lighter";
   function warmGlow(x,y,r,a){
     if(x<-r||x>W+r||y<-r||y>H+r)return;
-    var g=ctx.createRadialGradient(x,y,0,x,y,r);
-    g.addColorStop(0,"rgba(255,160,70,"+a+")");g.addColorStop(1,"rgba(255,160,70,0)");
-    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,6.29);ctx.fill();
+    drawGlow(x,y,r,"#ffa046",a); /* sprite em cache, sem gradiente novo */
   }
   if(player.flashlight&&!player.riding&&dark>0.12){
     var sd2=screenDirFromWorld(Math.cos(player.aim),Math.sin(player.aim));
     /* cone volumétrico com poeira */
-    var a2=Math.atan2(sd2.y,sd2.x),len=470*ZOOM;
-    var cg=ctx.createLinearGradient(pp.x,pp.y,pp.x+sd2.x*len,pp.y+sd2.y*len);
-    cg.addColorStop(0,"rgba(255,190,100,"+(0.13*dark)+")");
-    cg.addColorStop(1,"rgba(255,190,100,0)");
-    ctx.fillStyle=cg;ctx.beginPath();ctx.moveTo(pp.x,pp.y);
-    ctx.arc(pp.x,pp.y,len,a2-0.38,a2+0.38);ctx.closePath();ctx.fill();
-    warmGlow(pp.x+sd2.x*200*ZOOM,pp.y+sd2.y*200*ZOOM,270*ZOOM,0.05+0.12*dark);
+    var a2=Math.atan2(sd2.y,sd2.x),len=360*ZOOM;
+    ctx.save();ctx.translate(pp.x,pp.y);ctx.rotate(a2);
+    ctx.globalAlpha=0.55*dark;
+    /* mesma textura do cone, tingida de quente (cache) */
+    if(!window._coneWarm){
+      var wc=document.createElement("canvas");
+      wc.width=coneSpr().width;wc.height=coneSpr().height;
+      var wg=wc.getContext("2d");wg.drawImage(coneSpr(),0,0);
+      wg.globalCompositeOperation="source-in";
+      wg.fillStyle="rgba(255,178,92,0.30)";wg.fillRect(0,0,wc.width,wc.height);
+      window._coneWarm=wc;
+    }
+    ctx.drawImage(window._coneWarm,0,-len*0.42,len,len*0.84);
+    ctx.restore();ctx.globalAlpha=1;
+    warmGlow(pp.x+sd2.x*170*ZOOM,pp.y+sd2.y*170*ZOOM,220*ZOOM,0.03+0.07*dark);
   }
   if(player.riding&&dark>0.12){
     var veh2=player.vehicle==="car"?car:moto;
@@ -3071,16 +3171,30 @@ function drawMinimap(now){
   var S=276/5600;
   mmx.imageSmoothingEnabled=true;
   mmx.drawImage(minimapBase(),0,0,276,276);
-  /* zonas nao descobertas escurecidas (o desenho embaixo e o mapa real) */
+  /* nevoa suave: escurece tudo e abre circulos nas zonas descobertas
+     (antes eram retangulos duros sobrepostos — o minimapa em blocos) */
+  /* nevoa em canvas separado, apagada com destination-out e borda
+     suave (evenodd escurecia de novo onde os circulos se cruzam) */
+  if(!drawMinimap._fog){
+    drawMinimap._fog=document.createElement("canvas");
+    drawMinimap._fog.width=276;drawMinimap._fog.height=276;
+  }
+  var fog=drawMinimap._fog,fg=fog.getContext("2d");
+  fg.globalCompositeOperation="source-over";
+  fg.clearRect(0,0,276,276);
+  fg.fillStyle="rgba(8,10,16,0.46)";fg.fillRect(0,0,276,276);
+  fg.globalCompositeOperation="destination-out";
+  function fogHole(cx,cy,r){
+    var gr=fg.createRadialGradient(cx,cy,r*0.55,cx,cy,r);
+    gr.addColorStop(0,"rgba(0,0,0,1)");gr.addColorStop(1,"rgba(0,0,0,0)");
+    fg.fillStyle=gr;fg.beginPath();fg.arc(cx,cy,r,0,6.29);fg.fill();
+  }
   ZONES.forEach(function(zn){
-    if(!discovered[zn.name]){
-      mmx.fillStyle="rgba(8,10,16,0.52)";
-      mmx.fillRect(zn.x*S,zn.y*S,zn.w*S,zn.h*S);
-    }
-    mmx.strokeStyle=discovered[zn.name]?"rgba(255,240,200,0.28)":"rgba(255,240,200,0.10)";
-    mmx.lineWidth=1;
-    mmx.strokeRect(zn.x*S+0.5,zn.y*S+0.5,zn.w*S-1,zn.h*S-1);
+    if(!discovered[zn.name])return;
+    fogHole((zn.x+zn.w/2)*S,(zn.y+zn.h/2)*S,Math.max(zn.w,zn.h)*S*0.55);
   });
+  fogHole(player.x*S,player.y*S,620*S);
+  mmx.drawImage(fog,0,0);
   structures.forEach(function(st){
     mmx.fillStyle=st.kind==="campfire"?"#ffb454":"#c8a878";
     mmx.fillRect(st.x*S-2,st.y*S-2,4,4);
@@ -3330,6 +3444,13 @@ window.addEventListener("keydown",function(ev){
   else if(k==="u")useItem("med");
 });
 window.addEventListener("keyup",function(ev){keys[ev.key.toLowerCase()]=false;});
+window.addEventListener("blur",function(){ /* nada fica "pressionado" sozinho */
+  keys={};mouse.down=false;aiming=false;
+  [stickL,stickR].forEach(function(st){
+    if(st){st.active=false;st.x=0;st.y=0;st.mag=0;st.id=null;}});
+  document.querySelectorAll(".stick .nub").forEach(function(n){
+    n.style.transform="translate(-50%,-50%)";});
+});
 canvas.addEventListener("mousemove",function(ev){
   mouse.x=ev.clientX;mouse.y=ev.clientY;
   mouse.aimHold=1.15; /* mover o mouse = mirar: levanta a arma */
@@ -3362,7 +3483,8 @@ function makeStick(id){
   var stick={x:0,y:0,mag:0,active:false,id:null};
   function setFromEvent(ev){
     var r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-    var dx=ev.clientX-cx,dy=ev.clientY-cy,d=Math.sqrt(dx*dx+dy*dy),max=44;
+    var dx=ev.clientX-cx,dy=ev.clientY-cy,d=Math.sqrt(dx*dx+dy*dy),
+        max=Math.max(26,r.width*0.34);
     if(d>max){dx*=max/d;dy*=max/d;d=max;}
     stick.x=dx/max;stick.y=dy/max;stick.mag=d/max;
     nub.style.transform="translate(calc(-50% + "+dx+"px),calc(-50% + "+dy+"px))";
@@ -3381,6 +3503,7 @@ function makeStick(id){
   }
   el.addEventListener("pointerup",end);
   el.addEventListener("pointercancel",end);
+  el.addEventListener("lostpointercapture",end);
   return stick;
 }
 var stickL=makeStick("stickL"),stickR=makeStick("stickR");
@@ -3542,8 +3665,8 @@ function startGame(continueSave){
   $("hud").classList.add("on");document.body.classList.add("playing");
   $("buildBar").classList.remove("on");
   toast(loaded?"💾 Progresso carregado — Dia "+dayNumber()+" em "+currentZone+". Boa sorte!":
-    isTouch?"Joystick esquerdo move · direito mira e atira · o botão de três pontos abre construir, inventário e mais":
-    "WASD move · mouse mira · 1–7 armas · C agacha · B constrói · I inventário",4.5);
+    isTouch?"Esquerdo move · direito mira e atira":
+    "WASD move · mouse mira · 1–7 armas · C agacha · B constrói · I inventário",3.2);
   saveGame(true);
   objSig=null;setTouchMore(false);
   updateHUD();updateObjective();showObjective();
@@ -4782,7 +4905,7 @@ function nearestStructure(x,y,maxD){
 }
 /* comeco de jogo novo: 45s de graca — zumbi so percebe de muito perto,
    para o jogador se orientar sem ser cercado ao acordar no cemiterio */
-function graceActive(){return typeof stats!=="undefined"&&stats&&stats.time<45&&nightCount===0;}
+function graceActive(){return typeof stats!=="undefined"&&stats&&stats.time<75&&nightCount===0;}
 function updateZombie(zn,dt,now){
   zn.atkCd-=dt;zn.structCd-=dt;zn.hurtT=Math.max(0,zn.hurtT-dt);
   zn.atkT=Math.max(0,(zn.atkT||0)-dt);
@@ -4793,24 +4916,25 @@ function updateZombie(zn,dt,now){
   var d=dist(zn.x,zn.y,player.x,player.y);
   if(state==="playing"&&player.hp>0){
     var dark=darkness();
-    var sight=dark<0.5?320:262;
+    var sight=dark<0.5?290:240;
     if(weather.kind==="neblina")sight*=1-0.35*weather.intensity;
     if(weather.kind==="chuva")sight*=1-0.15*weather.intensity;
     var toPlayer=Math.atan2(player.y-zn.y,player.x-zn.x);
     if(player.flashlight&&!player.riding){
       var beamAng=Math.atan2(zn.y-player.y,zn.x-player.x);
-      var inBeam=d<430&&Math.abs(angDiff(beamAng,player.aim))<0.42;
-      sight=inBeam?455:sight+35;
+      var inBeam=d<380&&Math.abs(angDiff(beamAng,player.aim))<0.38;
+      sight=inBeam?390:sight+22;
     }
     if(player.riding)sight=Math.max(sight,520);
     if(player.crouch&&!player.riding)sight*=player.flashlight?0.72:0.52;
     if(!player.flashlight&&dark>0.55&&!player.riding)sight*=0.78;
     if(player.lanternUp&&player.flashlight)sight+=36;
     var sees=d<sight&&(d<(player.crouch?52:100)||Math.abs(angDiff(toPlayer,zn.face))<1.08)&&!losBlocked(zn.x,zn.y,player.x,player.y);
-    if(sees&&graceActive()&&d>170&&zn.state!=="chase")sees=false;
+    if(sees&&graceActive()&&d>135&&zn.state!=="chase")sees=false;
     if(sees&&zn.state!=="chase"&&d>(player.crouch?46:74)&&!player.riding){
       /* detecção gradual: o olho enche antes do zumbi ter certeza */
-      var rate=(1.25-d/Math.max(1,sight))*(player.crouch?0.42:1)*(player.flashlight?1.25:0.8);
+      var rate=(1.05-d/Math.max(1,sight))*(player.crouch?0.42:1)*(player.flashlight?1.1:0.8);
+      if(graceActive())rate*=0.45;
       if(zn.boss)rate*=1.5;
       zn.detect=clamp(zn.detect+dt*Math.max(0.10,rate),0,1);
       zn.face+=angDiff(toPlayer,zn.face)*Math.min(1,dt*2.4);
@@ -4825,6 +4949,19 @@ function updateZombie(zn,dt,now){
           zn.type==="spitter"?"🤢 Um cuspidor de ácido te viu — mantenha distância!":
           zn.type==="armored"?"🛡️ Um blindado te viu — mire crítico ou use a espingarda!":
           "🧟 Um zumbi te viu! Corra ou lute.",3.2);
+      }
+      if(zn.state!=="chase"&&!zn.boss){
+        var myAng=Math.atan2(zn.y-player.y,zn.x-player.x),bestSlot=myAng,bestScore=-1;
+        for(var slotI=0;slotI<12;slotI++){
+          var candA=slotI/12*6.283,score=Math.cos(angDiff(candA,myAng));
+          for(var slotJ=0;slotJ<zombies.length;slotJ++){
+            var other=zombies[slotJ];
+            if(other!==zn&&other.hp>0&&other.state==="chase"&&other.slot!==undefined)
+              score-=Math.max(0,1-Math.abs(angDiff(candA,other.slot))/0.55)*1.6;
+          }
+          if(score>bestScore){bestScore=score;bestSlot=candA;}
+        }
+        zn.slot=bestSlot;
       }
       zn.state="chase";zn.lastX=player.x;zn.lastY=player.y;zn.loseT=0;
     }else if(zn.state==="chase"){
@@ -4882,7 +5019,7 @@ function updateZombie(zn,dt,now){
       if(zn.loseT<=0.4&&d<300&&!zn.boss){
         /* cerco em volta em vez de empilhar no mesmo ponto: o alvo
            desliza do jogador para o slot do anel conforme aproxima */
-        var ringR=zn.r+30,ringK=smooth(300,150,d);
+        var ringR=zn.r+38+(zn.type==="crawler"?6:0),ringK=smooth(320,170,d);
         var slotA=zn.slot!==undefined?zn.slot:0;
         tx=lerp(tx,player.x+Math.cos(slotA)*ringR,ringK);
         ty=lerp(ty,player.y+Math.sin(slotA)*ringR,ringK);
@@ -4959,7 +5096,7 @@ function separateZombies(near){
     for(var j=i+1;j<near.length;j++){
       var o=near[j];
       if(o.hp<=0)continue;
-      var dx=zn.x-o.x,dy=zn.y-o.y,min=zn.r+o.r+12;
+      var dx=zn.x-o.x,dy=zn.y-o.y,min=zn.r+o.r+30;
       if(dx>min||dx<-min||dy>min||dy<-min)continue;
       var dd=Math.sqrt(dx*dx+dy*dy);
       if(dd<0.1){ /* exatamente empilhados: separa pelo slot */
@@ -4967,7 +5104,7 @@ function separateZombies(near){
         dx=Math.cos(sa||1);dy=Math.sin(sa||1);dd=1;
       }
       if(dd<min){
-        var push=(min-dd)*0.5;
+        var push=(min-dd)*0.62;
         var px=dx/dd*push,py=dy/dd*push;
         if(!hitsSolid(zn.x+px,zn.y+py,zn.r,false,{self:zn})){zn.x+=px;zn.y+=py;}
         if(!hitsSolid(o.x-px,o.y-py,o.r,false,{self:o})){o.x-=px;o.y-=py;}
@@ -5032,7 +5169,7 @@ function spawnHorde(){
   }
 }
 /* ================= atualização ================= */
-var motoNoiseT=0,emberT=0,mmT=0,ambientT=0,tutorialStage=0;
+var motoNoiseT=0,emberT=0,mmT=0,hudT=0,ambientT=0,tutorialStage=0;
 var shakingTrees=[],nearZombies=[],interactT=0,interactSig=null;
 function update(dt,now){
   var pw=0;
@@ -5129,9 +5266,9 @@ function update(dt,now){
   }
   /* tutorial curto */
   if(tutorialStage===0&&stats.time>9){tutorialStage=1;
-    toast("🗺️ Mundo aberto: siga o marcador laranja no minimapa ou explore qualquer zona — floresta a nordeste, posto a leste, fazenda ao sul.",5);}
+    toast("🗺️ Siga o marcador laranja no minimapa — ou explore livre.",4);}
   else if(tutorialStage===1&&stats.time>24){tutorialStage=2;
-    toast(isTouch?"🔨 Construa sua base, 🎒 abra o inventário, 🦎 agache para passar despercebido. Sobreviventes com ! têm missões!":"🔨 B constrói base · I inventário · C agacha furtivo · sobreviventes com ! têm missões. O carro está na rua principal!",5.5);}
+    toast(isTouch?"🔨 Construa, abra o inventário e agache para se esconder.":"🔨 B constrói base · I inventário · C agacha furtivo · sobreviventes com ! têm missões.",4.5);}
   /* entrada de movimento */
   var ix=0,iy=0;
   if(keys["a"]||keys["arrowleft"])ix-=1;
@@ -5279,7 +5416,9 @@ function update(dt,now){
     var tvx=0,tvy=0,tsx=0;
     if(ilen>0.14){
       var vel2=worldDirFromScreen(ix,iy);
-      var analog=Math.max(ilen,0.35);
+      /* zona morta remapeada: empurrar pouquinho anda pouquinho,
+         sem o salto para 35% da velocidade que tinha antes */
+      var analog=0.22+0.78*clamp((ilen-0.14)/0.86,0,1);
       tvx=vel2.x*speed*analog;tvy=vel2.y*speed*analog;
       tsx=(ix/ilen)*speed*analog;
       player._moveSd={x:ix/ilen,y:iy/ilen};
@@ -5563,9 +5702,9 @@ function update(dt,now){
   saveTimer+=dt;
   if(saveTimer>12){saveTimer=0;saveGame(false);}
   /* câmera */
-  var lookDist=aiming&&player.weapon==="rifle"?150:48+46*easeIO(player.aimK||0);
+  var lookDist=aiming&&player.weapon==="rifle"?130:16+34*easeIO(player.aimK||0);
   var lookX=player.x+Math.cos(player.aim)*lookDist,lookY=player.y+Math.sin(player.aim)*lookDist;
-  var k=1-Math.exp(-dt*4.6);
+  var k=1-Math.exp(-dt*6.2);
   cam.x=lerp(cam.x,lookX,k);cam.y=lerp(cam.y,lookY,k);
   if(buildMode.on)buildGhostPos();
   interactT-=dt;
@@ -5592,8 +5731,9 @@ function update(dt,now){
   if(cricketT<=0){cricketT=rand(0.7,2.4);if(darkness()>0.35)sfxCricket();}
   engineUpdate(dt);
   mmT-=dt;
-  if(mmT<=0){mmT=settings.quality==="baixo"?0.3:0.15;drawMinimap(now);updateObjective();}
-  updateHUD();
+  if(mmT<=0){mmT=settings.quality==="baixo"?0.4:0.25;drawMinimap(now);updateObjective();}
+  hudT-=dt;
+  if(hudT<=0){hudT=0.12;updateHUD();}
 }
 /* Estado do mundo em JSON puro, com ids estaveis: e o formato que um
    servidor vai sincronizar quando o jogo virar online. Por enquanto,
@@ -5647,11 +5787,11 @@ function perfTick(rawDt,workMs){
   if(typeof state!=="undefined"&&state==="playing"&&!modalOpen&&
      settings.quality!=="baixo"&&PERF.fpsAvg>0){
     PERF._qCool=Math.max(0,(PERF._qCool||0)-rawDt);
-    if(PERF.fpsAvg<42&&PERF.fps>0&&PERF.fps<42&&PERF._qCool<=0){
+    if(PERF.fpsAvg<50&&PERF.fps>0&&PERF.fps<50&&PERF._qCool<=0){
       PERF._lowT=(PERF._lowT||0)+rawDt;
-      if(PERF._lowT>=(PERF.fpsAvg<24?1.2:2.5)){
+      if(PERF._lowT>=(PERF.fpsAvg<30?1.2:3.5)){
         PERF._lowT=0;PERF._qCool=5;
-        settings.quality=(settings.quality==="alto"&&PERF.fpsAvg>=24)?"medio":"baixo";
+        settings.quality=(settings.quality==="alto"&&PERF.fpsAvg>=30)?"medio":"baixo";
         persistSettings();applySettings();
         PERF.fpsAvg=0;_fpsAcc=0;_fpsN=0;
         if(typeof toast==="function")
