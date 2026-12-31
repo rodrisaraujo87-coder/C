@@ -120,7 +120,7 @@ function glInit(){
     cv.style.display="none";
     ["engineTag","engineTag2"].forEach(function(id){
       var t=document.getElementById(id);
-      if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas leve · v18";});
+      if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + Canvas leve";});
     return;
   }
   GL.canvas=cv;
@@ -191,13 +191,13 @@ function glInit(){
   cv.addEventListener("webglcontextlost",function(ev){
     ev.preventDefault();GL.ok=false;cv.style.display="none";
     var t=document.getElementById("engineTag");
-    if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas · v18";
+    if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + Canvas";
   });
   GL.ok=true;
   glResize(q().gl);
   ["engineTag","engineTag2"].forEach(function(id){
     var t=document.getElementById(id);
-    if(t)t.textContent="⚙️ Motor Estrada 2 · WebGL2 · v18";});
+    if(t)t.textContent="⚙️ v19 · PixiJS · Etapa 1 (menu) + WebGL2";});
 }
 function glBegin(){GL.nL=0;GL.nC=0;}
 function glLight(x,y,r,cut,warm){
@@ -5676,3 +5676,13 @@ function frame(t){
   perfTick(rawDt,performance.now()-w0);
 }
 requestAnimationFrame(frame);
+
+/* ===== Ponte de leitura para o motor Pixi (Etapa 1) =====
+   Só leitura: estado, câmera e lista de sprites. Nenhuma
+   função, controle ou salvamento muda por causa disto. */
+window.EstradaMorta={
+  versao:"v19",
+  estado:function(){return state;},
+  camera:function(){return {x:cam.x,y:cam.y,zoom:ZOOM};},
+  sprites:SPRITE_NAMES.slice()
+};

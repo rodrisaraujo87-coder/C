@@ -14,6 +14,7 @@
 <body>
 <canvas id="game"></canvas>
 <canvas id="glLight" aria-hidden="true"></canvas>
+<div id="pixiStage" aria-hidden="true"></div>
 <div class="tilt top"></div><div class="tilt bottom"></div>
 <div class="vignette"></div>
 
@@ -76,7 +77,7 @@
 <!-- MENU -->
 <div class="overlay" id="menu">
   <div class="card">
-    <div class="kicker">Mundo aberto · sobrevivência · Motor Estrada 2 · v18</div>
+    <div class="kicker">Mundo aberto · sobrevivência · v19 · PixiJS</div>
     <h1>ESTRADA<br><span class="red">MORTA</span></h1>
     <p class="sub">Você acorda no cemitério ao entardecer, mas a cidade inteira está aberta: floresta, posto de gasolina, mercadinho, delegacia, hospital, oficina, bairro, fazenda e o rio com suas pontes. Explore, arme-se, levante uma base, ajude os sobreviventes, fabrique o que precisar — e fuja de moto ou de carro para o sul. À noite, a horda vem. Na terceira noite, algo muito maior vem com ela. <b>Seu progresso salva sozinho.</b></p>
     <div class="castStrip" aria-hidden="true">
@@ -104,10 +105,12 @@
       <label for="selQuality">🎨 Gráficos</label>
       <select id="selQuality"><option value="alto">Alto</option><option value="medio">Médio</option><option value="baixo">Baixo (mais leve)</option></select>
       <label><input type="checkbox" id="chkFps" checked aria-label="Mostrar FPS"> Mostrar FPS</label>
-      <span id="engineTag" title="Motor gráfico">⚙️ Motor Estrada 2 · v18</span>
+      <span id="engineTag" title="Motor gráfico">⚙️ v19 · PixiJS 8.24 · Etapa 1</span>
       <label for="rngVolume">🔊 Volume</label>
       <input type="range" id="rngVolume" min="0" max="100" value="90" aria-label="Volume">
     </div>
+    <div id="pixiLoad"><span id="pixiLoadTxt">🎨 PixiJS carregando as imagens… 0%</span>
+      <div class="loadTrack"><div id="pixiLoadFill"></div></div></div>
     <p class="note" id="recordLine"></p>
     <div class="btnRow">
       <button class="bigBtn primary" id="btnContinueSave" style="display:none">▶ Continuar</button>
@@ -128,7 +131,7 @@
       <label for="selQuality2">🎨 Gráficos</label>
       <select id="selQuality2"><option value="alto">Alto</option><option value="medio">Médio</option><option value="baixo">Baixo (mais leve)</option></select>
       <label><input type="checkbox" id="chkFps2" checked aria-label="Mostrar FPS"> Mostrar FPS</label>
-      <span id="engineTag2" title="Motor gráfico">⚙️ Motor Estrada 2 · v18</span>
+      <span id="engineTag2" title="Motor gráfico">⚙️ v19 · PixiJS 8.24 · Etapa 1</span>
       <label for="rngVolume2">🔊 Volume</label>
       <input type="range" id="rngVolume2" min="0" max="100" value="90" aria-label="Volume">
     </div>
@@ -269,5 +272,15 @@
   <div class="loadTrack"><div id="sprLoadFill"></div></div></div>
 <script src="js/sprites-data.js"></script>
 <script src="js/game.js"></script>
+<!-- Etapa 1: PixiJS v8.24.0 (versão travada) + módulos do motor novo -->
+<script src="https://cdn.jsdelivr.net/npm/pixi.js@8.24.0/dist/pixi.min.js"></script>
+<script src="js/render/camera-iso.js"></script>
+<script src="js/render/carregamento.js"></script>
+<script src="js/mundo/mundo.js"></script>
+<script src="js/personagem/personagem.js"></script>
+<script src="js/zumbis/zumbis.js"></script>
+<script src="js/interface/interface.js"></script>
+<script src="js/som/som.js"></script>
+<script src="js/render/pixi-base.js"></script>
 </body>
 </html>

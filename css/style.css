@@ -457,3 +457,16 @@
     body.touch #buildBar{left:8px;right:98px;bottom:calc(104px + var(--bottom-padding,0px));
       grid-template-columns:repeat(5,1fr);max-height:52vh;padding:7px;gap:6px}
   }
+
+  /* ---------- Etapa 1: base PixiJS v8 (WebGL) atrás do menu ---------- */
+  #pixiStage{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden;
+    opacity:1;transition:opacity .45s}
+  #pixiStage canvas{display:block;width:100%;height:100%}
+  #pixiStage.oculto{opacity:0}
+  #pixiLoad{margin-top:14px;padding:10px 12px;border-radius:10px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,214,150,.2);
+    font-size:12.5px;font-weight:800;color:#ffd98f;text-align:left}
+  #pixiLoad .loadTrack{height:9px;margin-top:7px;background:rgba(255,255,255,.13);
+    border:1px solid rgba(0,0,0,.5);border-radius:5px;overflow:hidden}
+  #pixiLoadFill{height:100%;width:0%;border-radius:4px;
+    background:linear-gradient(90deg,#b84a26,#e07840,#ffb454);transition:width .18s}

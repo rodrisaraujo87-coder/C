@@ -25,6 +25,20 @@ O progresso salva sozinho no navegador (`localStorage`, chave
 
 A arma só atira depois de levantada na mira — mirar antes de atirar.
 
+## Migração para PixiJS v8 — Etapa 1 (v19, branch `motor-pixi`)
+
+Base do motor novo, sem quebrar nada: **PixiJS v8.24.0** (versão travada,
+via CDN jsDelivr) sobe em WebGL ao lado do jogo atual, carrega as 76
+imagens como texturas com barra de progresso no menu e desenha uma cena
+isométrica de prova atrás do menu, com câmera isométrica suave seguindo a
+câmera do jogo. Ao jogar, a cena Pixi dorme e quem desenha a partida é o
+motor atual — funções, controles e salvamento (`estradaMortaSaveV3`)
+intactos. Sem rede/WebGL, a base se desliga e o jogo roda como antes.
+O menu mostra o indicador **v19 · PixiJS**.
+
+Próximas etapas (uma por vez, com teste): 2 mundo em Pixi, 3 personagens
+animados, 4 luz, 5 efeitos, 6 desempenho (atlas, pooling, 60 FPS).
+
 ## Motor Estrada 2
 
 - **Iluminação dinâmica em WebGL2:** um shader de tela cheia calcula a
@@ -48,11 +62,19 @@ A arma só atira depois de levantada na mira — mirar antes de atirar.
 ## Estrutura
 
 ```
-index.html        página do jogo (HUD, menus)
-css/style.css     interface e controles de toque
-js/game.js        motor, mundo, IA, som (WebAudio) e salvamento
-assets/sprites/   arte do jogo (WebP transparente)
+index.html          página do jogo (HUD, menus)
+css/style.css       interface e controles de toque
+js/game.js          jogo atual: lógica, IA, som (WebAudio) e salvamento
+js/sprites-data.js  sprites embutidos (cópia p/ caber no GitHub)
+js/render/          PixiJS: base WebGL, câmera isométrica, carregamento
+js/mundo/           desenho do mundo em Pixi (Etapa 2)
+js/personagem/      jogador/NPCs animados em Pixi (Etapa 3)
+js/zumbis/          desenho dos zumbis em Pixi (Etapa 3)
+js/interface/       barra de carregamento do Pixi no menu
+js/som/             reservado (som segue WebAudio no game.js)
+assets/sprites/     arte do jogo (WebP transparente)
 ```
 
-Sem dependências de build: HTML, CSS e JavaScript puros. A única rede usada
-é a fonte do Google Fonts (opcional — sem ela, usa a fonte do sistema).
+Sem dependências de build: HTML, CSS e JavaScript puros. A rede usada é a
+fonte do Google Fonts (opcional) e o PixiJS v8.24.0 via CDN (branch
+`motor-pixi`); sem ele, o jogo roda no motor atual.
