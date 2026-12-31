@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Estrada Morta — Mundo aberto de sobrevivência zumbi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="glLight" aria-hidden="true"></canvas>
+<div class="tilt top"></div><div class="tilt bottom"></div>
+<div class="vignette"></div>
+
+<div id="hud">
+  <div id="vitals" class="panel">
+    <div class="bar" id="barHp"><span class="ic"><img src="assets/sprites/itens-kit-medico.webp" alt="Vida"></span><div class="track"><div class="fill" id="fillHp"></div></div></div>
+    <div class="bar" id="barFood"><span class="ic"><img src="assets/sprites/itens-comida.webp" alt="Fome"></span><div class="track"><div class="fill" id="fillFood"></div></div></div>
+    <div class="bar" id="barWater"><span class="ic"><img src="assets/sprites/itens-agua.webp" alt="Sede"></span><div class="track"><div class="fill" id="fillWater"></div></div></div>
+    <div id="fpsTag">FPS — · média —</div>
+    <div class="bar" id="barStam"><span class="ic"><svg class="uiIco" viewBox="0 0 24 24" aria-label="Fôlego"><path d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5z" fill="#ffb454" stroke="#6e2a16" stroke-width="1.2" stroke-linejoin="round"/></svg></span><div class="track"><div class="fill" id="fillStam"></div></div></div>
+  </div>
+  <div id="clock" class="panel">🌇 18:12 · entardecer</div>
+  <div id="objective" class="panel"><small id="objectiveKicker">Mundo aberto</small><span id="objectiveText">Explore livremente</span><span id="missionText"></span></div>
+  <div id="topBtns">
+    <button class="iconBtn" id="btnPrompt" title="Prompt completo + análise do vídeo" aria-label="Prompt completo"><img src="assets/sprites/itens-pano.webp" alt=""></button>
+    <button class="iconBtn" id="btnSound" title="Som ligado/desligado (M)" aria-label="Som"><svg class="uiIco big" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#ffd98f"/><path class="sndWaves" d="M16 9c1.2 1.6 1.2 4.4 0 6M18.5 6.5c2.4 3.2 2.4 7.8 0 11" fill="none" stroke="#ffd98f" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button class="iconBtn" id="btnPause" title="Pausar (Esc)" aria-label="Pausar"><svg class="uiIco big" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.2" fill="#ffd98f"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2" fill="#ffd98f"/></svg></button>
+  </div>
+  <div id="minimapWrap" class="panel"><canvas id="minimap" width="276" height="276"></canvas><div id="zoneLabel">Cemitério</div></div>
+  <div id="weapon" class="panel">
+    <div id="weaponTop"><div id="ammo">8 <small>/ 32</small></div>
+    <div id="weaponName"><img class="sprIcon" src="assets/sprites/itens-pistola.webp" alt="">Pistola</div></div>
+    <div id="resources"></div>
+    <div id="items">
+      <button class="itemBtn" id="itemFood" title="Comer (Z)"><img src="assets/sprites/itens-comida.webp" alt="Comida"><span class="key">Z</span><span class="n" id="nFood">1</span></button>
+      <button class="itemBtn" id="itemWater" title="Beber água (X)"><img src="assets/sprites/itens-agua.webp" alt="Água"><span class="key">X</span><span class="n" id="nWater">1</span></button>
+      <button class="itemBtn" id="itemMed" title="Usar curativo (U)"><img src="assets/sprites/itens-bandagem.webp" alt="Curativo"><span class="key">U</span><span class="n" id="nMed">0</span></button>
+    </div>
+  </div>
+  <div id="bossBar" class="panel"><div id="bossName"><img src="assets/sprites/zumbis-devorador.webp" alt="">O DEVORADOR DA TERCEIRA NOITE</div><div id="bossTrack"><div id="bossFill"></div></div></div>
+  <div id="detectWrap"><div id="detectEye"><svg class="uiIco eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="rgba(12,14,24,.72)" stroke="#ffd98f" stroke-width="1.6"/><circle cx="12" cy="12" r="3.4" fill="#ffb454"/></svg></div><div id="detectTrack"><div id="detectFill"></div></div></div>
+  <div id="saveTag" class="panel">Progresso salvo</div>
+  <div id="interactTip" class="panel"><b>E</b><span id="interactText">Interagir</span></div>
+  <div id="toast" class="panel"></div>
+  <div id="hint" class="panel"><b>WASD</b> mover · <b>mouse</b> mirar · <b>clique</b> atacar<br>
+  <b>Q</b> arma · <b>B</b> construir · <b>R</b> recarregar · <b>F</b> lanterna · <b>E</b> interagir<br>
+  <b>Shift</b> correr · <b>C</b> agachar · <b>1–7</b> armas · <b>I</b> inventário<br>
+  <b>G</b> molotov · <b>H</b> granada · <b>J</b> armadilha · <b>N</b> buzina</div>
+</div>
+
+<div id="buildBar" class="panel"></div>
+
+<div class="stick" id="stickL"><div class="nub"></div><div class="lbl">MOVER</div></div>
+<div class="stick" id="stickR"><div class="nub"></div><div class="lbl">MIRAR · ATIRAR</div></div>
+<div id="touchBtns">
+  <button class="tBtn" id="tInteract" title="Interagir" aria-label="Interagir"><img src="assets/sprites/objetos-caixa.webp" alt=""></button>
+  <button class="tBtn" id="tWeapon" title="Trocar arma" aria-label="Trocar arma"><img src="assets/sprites/itens-pistola.webp" alt=""></button>
+  <button class="tBtn" id="tReload" title="Recarregar" aria-label="Recarregar"><svg class="uiIco big" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="#ffd98f" stroke-width="2.2" stroke-linecap="round"/><path d="M17.8 2.8v4.4h-4.4z" fill="#ffd98f"/></svg></button>
+  <button class="tBtn" id="tLight" title="Lanterna" aria-label="Lanterna"><img src="assets/sprites/itens-lanterna.webp" alt=""></button>
+  <button class="tBtn wide" id="tMenu" title="Mais ações" aria-label="Mais ações" aria-expanded="false"><svg class="uiIco dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.1" fill="#ffd98f"/><circle cx="12" cy="12" r="2.1" fill="#ffd98f"/><circle cx="19" cy="12" r="2.1" fill="#ffd98f"/></svg></button>
+  <div id="touchMore">
+    <button class="tBtn" id="tBuild" title="Construir base" aria-label="Construir base"><img src="assets/sprites/objetos-bancada.webp" alt=""></button>
+    <button class="tBtn" id="tCrouch" title="Agachar (furtivo)" aria-label="Agachar"><img src="assets/sprites/objetos-mato.webp" alt=""></button>
+    <button class="tBtn" id="tThrow" title="Arremessar molotov/granada" aria-label="Arremessar"><img src="assets/sprites/itens-molotov.webp" alt=""></button>
+    <button class="tBtn" id="tInv" title="Inventário" aria-label="Inventário"><img src="assets/sprites/objetos-bau.webp" alt=""></button>
+    <button class="tBtn" id="tHorn" title="Buzina do carro" aria-label="Buzina do carro"><img src="assets/sprites/objetos-carro.webp" alt=""></button>
+  </div>
+</div>
+
+<!-- MENU -->
+<div class="overlay" id="menu">
+  <div class="card">
+    <div class="kicker">Mundo aberto · sobrevivência · Motor Estrada 2</div>
+    <h1>ESTRADA<br><span class="red">MORTA</span></h1>
+    <p class="sub">Você acorda no cemitério ao entardecer, mas a cidade inteira está aberta: floresta, posto de gasolina, mercadinho, delegacia, hospital, oficina, bairro, fazenda e o rio com suas pontes. Explore, arme-se, levante uma base, ajude os sobreviventes, fabrique o que precisar — e fuja de moto ou de carro para o sul. À noite, a horda vem. Na terceira noite, algo muito maior vem com ela. <b>Seu progresso salva sozinho.</b></p>
+    <div class="castStrip" aria-hidden="true">
+      <img class="c4" src="assets/sprites/predios-casa.webp" alt="">
+      <img class="c1" src="assets/sprites/personagens-jogador-1.webp" alt="">
+      <img class="c2" src="assets/sprites/zumbis-comum.webp" alt="">
+      <img class="c3" src="assets/sprites/zumbis-brutamontes.webp" alt="">
+      <img class="c5" src="assets/sprites/zumbis-devorador.webp" alt="">
+    </div>
+    <div class="mission">
+      <div><b>Explore</b>14 zonas para descobrir, loot por raridade e armas escondidas: espingarda, submetralhadora, rifle, arco e facão.</div>
+      <div><b>Sobreviva</b>Corredores, cuspidores de ácido, blindados, rastejantes e brutamontes. Cuide de vida, fome, sede e fôlego.</div>
+      <div><b>Construa e fabrique</b>Base com parede, cerca, portão e fogueira; na bancada, bandagem, kit médico, munição, molotov e armadilha.</div>
+      <div><b>Ajude quem restou</b>Marta na cabana, Seu Zé na fazenda e Dra. Lúcia no hospital têm missões — e recompensas.</div>
+    </div>
+    <div class="controls">
+      <div><b>WASD / setas</b> mover</div><div><b>Mouse</b> mirar · <b>clique</b> atacar</div>
+      <div><b>1–7 / Q / rodinha</b> trocar de arma</div><div><b>B</b> construir · <b>T</b> girar peça</div>
+      <div><b>E</b> interagir/coletar</div><div><b>R</b> recarregar · <b>F</b> lanterna</div>
+      <div><b>Shift</b> correr · <b>C</b> agachar furtivo</div><div><b>Z X U</b> comer/beber/curar · <b>I</b> inventário</div>
+      <div><b>G</b> molotov · <b>H</b> granada · <b>J</b> armadilha</div><div><b>N</b> buzina do carro · <b>Esc</b> pausa</div>
+      <div><b>Botão direito</b> mirar com zoom (rifle)</div><div><b>Celular</b> dois joysticks + botões na tela</div>
+    </div>
+    <div class="setRow">
+      <label for="selQuality">🎨 Gráficos</label>
+      <select id="selQuality"><option value="alto">Alto</option><option value="medio">Médio</option><option value="baixo">Baixo (mais leve)</option></select>
+      <label><input type="checkbox" id="chkFps" checked aria-label="Mostrar FPS"> Mostrar FPS</label>
+      <span id="engineTag" title="Motor gráfico">⚙️ Motor Estrada 2</span>
+      <label for="rngVolume">🔊 Volume</label>
+      <input type="range" id="rngVolume" min="0" max="100" value="90" aria-label="Volume">
+    </div>
+    <p class="note" id="recordLine"></p>
+    <div class="btnRow">
+      <button class="bigBtn primary" id="btnContinueSave" style="display:none">▶ Continuar</button>
+      <button class="bigBtn primary" id="btnStart">▶ Novo jogo no mundo aberto</button>
+      <button class="bigBtn ghost" id="btnPromptMenu">📋 Prompt completo + análise</button>
+    </div>
+    <p class="note">Dicas: agachar (C) e apagar a lanterna deixam você quase invisível — fique de olho no indicador 👁️. O carro na rua principal atropela qualquer coisa, mas a buzina chama a horda inteira. Molotov espalha fogo pela grama: use com juízo perto da base.</p>
+  </div>
+</div>
+
+<!-- PAUSE -->
+<div class="overlay hidden" id="pause">
+  <div class="card">
+    <div class="kicker">Pausado</div>
+    <h1 style="font-size:clamp(20px,5vw,30px)">RESPIRE.</h1>
+    <p class="sub" id="pauseText">Os mortos esperam. A noite, não.</p>
+    <div class="setRow">
+      <label for="selQuality2">🎨 Gráficos</label>
+      <select id="selQuality2"><option value="alto">Alto</option><option value="medio">Médio</option><option value="baixo">Baixo (mais leve)</option></select>
+      <label><input type="checkbox" id="chkFps2" checked aria-label="Mostrar FPS"> Mostrar FPS</label>
+      <span id="engineTag2" title="Motor gráfico">⚙️ Motor Estrada 2</span>
+      <label for="rngVolume2">🔊 Volume</label>
+      <input type="range" id="rngVolume2" min="0" max="100" value="90" aria-label="Volume">
+    </div>
+    <div class="btnRow">
+      <button class="bigBtn primary" id="btnResume">Continuar</button>
+      <button class="bigBtn ghost" id="btnSaveNow">💾 Salvar agora</button>
+      <button class="bigBtn ghost" id="btnInvPause">🎒 Inventário</button>
+      <button class="bigBtn ghost" id="btnRestartPause">Recomeçar</button>
+      <button class="bigBtn ghost" id="btnPromptPause">📋 Prompt</button>
+    </div>
+  </div>
+</div>
+
+<!-- END -->
+<div class="overlay hidden" id="end">
+  <div class="card">
+    <div class="kicker" id="endKicker">Fim</div>
+    <h1 id="endTitle" style="font-size:clamp(22px,5.5vw,34px)">VOCÊ MORREU</h1>
+    <p class="sub" id="endText"></p>
+    <div class="stats">
+      <div><div class="v" id="stTime">0:00</div><div class="k">Tempo vivo</div></div>
+      <div><div class="v" id="stKills">0</div><div class="k">Zumbis abatidos</div></div>
+      <div><div class="v" id="stAcc">—</div><div class="k">Precisão</div></div>
+      <div><div class="v" id="stLoot">0</div><div class="k">Caixas vasculhadas</div></div>
+      <div><div class="v" id="stZones">0</div><div class="k">Zonas descobertas</div></div>
+      <div><div class="v" id="stBuilt">0</div><div class="k">Peças construídas</div></div>
+      <div><div class="v" id="stDays">1</div><div class="k">Dias sobrevividos</div></div>
+      <div><div class="v" id="stDist">0</div><div class="k">Distância (m)</div></div>
+      <div><div class="v" id="stItems">0</div><div class="k">Itens coletados</div></div>
+      <div><div class="v" id="stRecord">—</div><div class="k">Recorde de dias</div></div>
+    </div>
+    <div class="btnRow">
+      <button class="bigBtn primary" id="btnAgain">↻ Jogar de novo</button>
+      <button class="bigBtn ghost" id="btnContinue" style="display:none">Continuar explorando</button>
+      <button class="bigBtn ghost" id="btnPromptEnd">📋 Ver o prompt</button>
+    </div>
+  </div>
+</div>
+
+<!-- INVENTÁRIO -->
+<div class="overlay hidden" id="invModal">
+  <div class="card">
+    <div class="kicker">Mochila</div>
+    <h1 style="font-size:clamp(19px,4.5vw,27px)">INVENTÁRIO</h1>
+    <div id="invBody"></div>
+    <div class="btnRow"><button class="bigBtn primary" id="btnCloseInv">Fechar (I)</button></div>
+  </div>
+</div>
+
+<!-- FABRICAÇÃO -->
+<div class="overlay hidden" id="craftModal">
+  <div class="card">
+    <div class="kicker">Bancada de trabalho</div>
+    <h1 style="font-size:clamp(19px,4.5vw,27px)">FABRICAR</h1>
+    <p class="sub" id="craftRes"></p>
+    <div id="craftBody"></div>
+    <div class="btnRow"><button class="bigBtn primary" id="btnCloseCraft">Fechar</button></div>
+  </div>
+</div>
+
+<!-- DIÁLOGO -->
+<div class="overlay hidden" id="dialogueModal">
+  <div class="card">
+    <div id="dialogueHead">
+      <img id="dialoguePortrait" src="assets/sprites/personagens-npc-marta.webp" alt="">
+      <div>
+        <div class="kicker" id="dialogueKicker">Sobrevivente</div>
+        <h1 id="dialogueName" style="font-size:clamp(19px,4.5vw,27px)">MARTA</h1>
+      </div>
+    </div>
+    <div id="dialogueText"></div>
+    <div class="btnRow">
+      <button class="bigBtn primary" id="btnDialogueAction">Aceitar</button>
+      <button class="bigBtn ghost" id="btnCloseDialogue">Agora não</button>
+    </div>
+  </div>
+</div>
+
+<!-- PROMPT + ANALYSIS -->
+<div class="overlay hidden" id="promptModal">
+  <div class="card" id="promptCard">
+    <div class="kicker">Do vídeo para o jogo</div>
+    <h1 style="font-size:clamp(18px,4.5vw,26px)">PROMPT COMPLETO</h1>
+    <div class="tabs">
+      <button class="tabBtn active" id="tabPrompt">📋 Prompt pra copiar</button>
+      <button class="tabBtn" id="tabAnalysis">🎞️ Análise frame a frame</button>
+    </div>
+    <textarea id="promptText" readonly spellcheck="false"></textarea>
+    <div id="analysis" style="display:none">
+      <h3>O que o vídeo mostra, cena a cena</h3>
+      <ul>
+        <li><b>Estrada rural:</b> moto parada em asfalto quebrado, mato alto nas bordas, luz baixa de fim de tarde.</li>
+        <li><b>Rua da cidade:</b> faixa de pedestre, asfalto cinza-azulado, prédios de tijolo ao fundo.</li>
+        <li><b>Interior escuro:</b> quase tudo preto; só o cone quente da lanterna revela móveis e paredes.</li>
+        <li><b>Terraço:</b> topo de prédio de tijolos vermelhos, caixa d'água, parapeito, céu de entardecer.</li>
+        <li><b>Varanda de madeira:</b> clarão laranja de explosão/fogo e um zumbi brutamontes, bem maior que os outros.</li>
+        <li><b>Cemitério:</b> lápides e cruzes tortas, capelinha, vaga-lumes acendendo, personagem pequeno andando entre as sepulturas.</li>
+      </ul>
+      <h3>Gráficos</h3>
+      <ul>
+        <li>Pixel art detalhada em câmera isométrica alta e inclinada (vista 3/4 de cima).</li>
+        <li>Paleta: verde-musgo, marrom-terra, asfalto cinza-azulado, tijolo vermelho, noite azul-roxa.</li>
+        <li>Luz quente laranja (lanterna, fogo, janelas) contrastando com o azul frio da noite.</li>
+        <li>Vinheta forte e bordas levemente desfocadas (tilt-shift): o centro é nítido, as pontas escurecem.</li>
+        <li>Sombras longas e suaves; personagem pequeno em relação ao cenário, que é o protagonista visual.</li>
+      </ul>
+      <h3>Mecânica e movimentação (inferidas do vídeo)</h3>
+      <ul>
+        <li>Exploração livre a pé por zonas ligadas, sem cortes.</li>
+        <li>Lanterna com cone de luz que segue a direção do personagem/mira e revela o interior escuro.</li>
+        <li>Zumbis que vagam, percebem o jogador e perseguem; um brutamontes como mini-chefe.</li>
+        <li>Moto pilotável como objetivo de fuga, com farol aceso.</li>
+        <li>Sobrevivência: vida, fome, sede e fôlego; coletar suprimentos em caixas e móveis.</li>
+      </ul>
+      <h3>Som</h3>
+      <ul>
+        <li>Ambiente noturno (vento, grilos), gemidos distantes de zumbi, passos, tiro seco, motor da moto.</li>
+        <li>Piano melancólico esparso por cima de tudo — poucas notas, muito silêncio.</li>
+      </ul>
+      <h3>Como esta versão traduz e expande isso</h3>
+      <ul>
+        <li>Um mundo aberto contínuo com 14 zonas: cemitério, casa, rua, estrada, floresta, posto, mercadinho, delegacia, hospital, oficina, bairro, fazenda, rio com pontes e mata sul.</li>
+        <li>7 armas (pistola, espingarda, submetralhadora, rifle com zoom, arco silencioso, machado e facão), 6 tipos de zumbi + horda noturna, construção de base com madeira e metal.</li>
+        <li>Ciclo dia/noite completo com amanhecer, chuva e neblina, sombras dinâmicas, luz volumétrica, poças com brilho, partículas de folhas, poeira, fumaça e faíscas.</li>
+        <li>Na leva atual: salvamento automático, carro dirigível com buzina, fabricação completa na bancada, três sobreviventes com missões, chefão a cada 3 noites, furtividade com indicador de detecção, molotov que espalha fogo, inventário em grade e configurações de gráficos/volume.</li>
+        <li>Arte em sprites isométricos pintados (personagens, zumbis, prédios, objetos, itens e pisos), som todo por WebAudio, sem copiar nome, arte, mapa ou assets do jogo do vídeo — é um jogo original inspirado nele.</li>
+      </ul>
+    </div>
+    <div class="btnRow">
+      <button class="bigBtn primary" id="btnCopy">Copiar prompt</button>
+      <button class="bigBtn ghost" id="btnClosePrompt">Fechar</button>
+    </div>
+    <p class="note">Cole o prompt em qualquer IA geradora de código/jogos para recriar um jogo com a mesma cara, mecânica e som do vídeo — como obra original inspirada, sem reutilizar os assets dele.</p>
+  </div>
+</div>
+
+<div id="sprLoad" class="panel"><span id="sprLoadTxt">🎨 Carregando a arte do jogo… 0%</span>
+  <div class="loadTrack"><div id="sprLoadFill"></div></div></div>
+<script src="js/sprites-data.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
