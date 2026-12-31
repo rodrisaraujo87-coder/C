@@ -37,11 +37,13 @@ A arma só atira depois de levantada na mira — mirar antes de atirar.
   reduzidos uma única vez, pooling de balas/partículas, IA só dos zumbis
   próximos, delta time com subpassos e qualidade Baixo/Médio/Alto com
   redução automática se o FPS cair.
-- **Personagem segurando a arma:** os braços do sprite são apagados no
-  carregamento e desenhados com IK de dois ossos (ombro–cotovelo–punho),
-  com manga, ombreira e dedos enrolados na empunhadura de cada arma —
-  pistola com as duas mãos ao mirar, armas longas com a segunda mão no
-  guarda-mão, arco com corda e flecha, machado/facão pelo cabo.
+- **Personagem segurando a arma (v18):** o sprite do jogador entra íntegro,
+  com os braços originais da folha de sprites — sem máscara apagando braço
+  e sem braço desenhado por código. A arma (maior e legível) gira suavemente
+  em torno da mão original do desenho ao mirar, e a luva/dedos do próprio
+  sprite são redesenhados por cima da empunhadura. O corpo não deforma
+  (sem skew/estreitamento) e o ciclo de passada casa com a distância
+  percorrida. O menu mostra o indicador de versão **v18**.
 
 ## Estrutura
 

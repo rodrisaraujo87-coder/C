@@ -120,7 +120,7 @@ function glInit(){
     cv.style.display="none";
     ["engineTag","engineTag2"].forEach(function(id){
       var t=document.getElementById(id);
-      if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas leve";});
+      if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas leve · v18";});
     return;
   }
   GL.canvas=cv;
@@ -191,13 +191,13 @@ function glInit(){
   cv.addEventListener("webglcontextlost",function(ev){
     ev.preventDefault();GL.ok=false;cv.style.display="none";
     var t=document.getElementById("engineTag");
-    if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas";
+    if(t)t.textContent="⚙️ Motor Estrada 2 · Canvas · v18";
   });
   GL.ok=true;
   glResize(q().gl);
   ["engineTag","engineTag2"].forEach(function(id){
     var t=document.getElementById(id);
-    if(t)t.textContent="⚙️ Motor Estrada 2 · WebGL2";});
+    if(t)t.textContent="⚙️ Motor Estrada 2 · WebGL2 · v18";});
 }
 function glBegin(){GL.nL=0;GL.nC=0;}
 function glLight(x,y,r,cut,warm){
@@ -341,41 +341,10 @@ var MAX_SPRITE_PX=640;
       spritesReady++;progress();
     }
     img.onload=function(){
-      /* O sprite do jogador ja vem com os bracos desenhados para baixo;
-         com a arma na mao eles virariam um segundo par de bracos (a arma
-         parecia flutuar). Apaga os bracos do desenho uma unica vez: os
-         bracos de verdade sao desenhados por IK segurando cada arma.
-         O arquivo original nao muda (o menu continua usando a arte). */
-      if(name.indexOf("personagens-jogador-")===0){
-        var pc=document.createElement("canvas");
-        pc.width=img.naturalWidth;pc.height=img.naturalHeight;
-        var pg=pc.getContext("2d");
-        pg.drawImage(img,0,0);
-        pg.globalCompositeOperation="destination-out";
-        pg.fillStyle="#000";
-        /* poligono por frame: os 4 frames tem poses/larguras diferentes;
-           o mesmo recorte deixava dedos soltos (frame 2) e ombro reto */
-        var frameNo=parseInt(name.slice(-1),10)||1;
-        var MASKS={
-          1:{L:[[0,.30],[.30,.26],[.345,.40],[.30,.585],[.14,.665],[0,.645]],
-             R:[[1,.30],[.755,.27],[.715,.42],[.785,.585],[.93,.66],[1,.625]]},
-          2:{L:[[0,.30],[.315,.26],[.36,.41],[.315,.60],[.10,.705],[0,.69]],
-             R:[[1,.30],[.735,.27],[.70,.42],[.77,.60],[.92,.675],[1,.64]]},
-          3:{L:[[0,.30],[.30,.26],[.345,.40],[.30,.585],[.14,.665],[0,.645]],
-             R:[[1,.30],[.755,.27],[.715,.42],[.785,.585],[.93,.66],[1,.625]]},
-          4:{L:[[0,.30],[.27,.27],[.315,.42],[.27,.59],[.10,.66],[0,.63]],
-             R:[[1,.30],[.72,.26],[.685,.41],[.75,.585],[.90,.665],[1,.635]]}};
-        var L=MASKS[frameNo].L,R=MASKS[frameNo].R;
-        [L,R].forEach(function(poly){
-          pg.beginPath();
-          poly.forEach(function(pt,i){
-            var px=pt[0]*pc.width,py=pt[1]*pc.height;
-            if(i===0)pg.moveTo(px,py);else pg.lineTo(px,py);
-          });
-          pg.closePath();pg.fill();
-        });
-        rec.img=pc;done(true);return;
-      }
+      /* v18: o sprite do jogador entra INTEGRO, com os bracos originais
+         da folha do Rodrigo. Nada de mascara apagando braco nem braco
+         desenhado por cima: a arma gira em torno da mao original do
+         desenho (ver drawPlayerWeapon). */
       /* reduz imagem grande demais uma unica vez; o desenho depois
          so copia pixels, sem decodificar nem escalar de novo */
       if(img.naturalWidth>MAX_SPRITE_PX||img.naturalHeight>MAX_SPRITE_PX){
@@ -390,7 +359,7 @@ var MAX_SPRITE_PX=640;
       else done(true);
     };
     img.onerror=function(){done(false);};
-    img.src=spriteSrc(name);
+    img.src="assets/sprites/"+name+".webp";
   });
 })();
 var SPR_FILTERS={gray:"grayscale(78%) brightness(0.8) sepia(28%)",
@@ -488,7 +457,7 @@ function drawSpr(name,cx,baseY,w,h,opts){
   return true;
 }
 function sprIcon(name,cls){
-  return "<img class='sprIcon "+(cls||"")+"' src='"+spriteSrc(name)+"' alt=''>";
+  return "<img class='sprIcon "+(cls||"")+"' src='assets/sprites/"+name+".webp' alt=''>";
 }
 /* ids estaveis por entidade: o estado ja nasce serializavel, pronto para
    sincronizar com um servidor quando o jogo virar online. */
@@ -1907,19 +1876,28 @@ function drawPerson(e,kind,now,zOff){
   var brute=type==="brute"||type==="boss",sv=shadowVec();
   var name,h,w=null,anchorX=0.5,frameFlip=false;
   if(kind==="player"){
-    /* Ciclo de passada corrigido: o frame 4 da folha esta virado para
-       o lado OPOSTO (era o personagem "virando" a cada 4 frames e
-       mancando). Espelhado, ele vira a passada contraria certa:
-       passada / passagem / passada oposta / passagem.
-       anchorX alinha a bacia de cada frame (larguras diferentes
-       faziam o corpo tremer de um frame para o outro). */
-    var CYCLE=[{n:1,f:false,a:0.493},{n:2,f:false,a:0.558},
-               {n:4,f:true, a:0.466},{n:2,f:false,a:0.558}];
-    var ci=(e.moving&&!e.riding)?(Math.floor(e.walk*2.2)%4):1;
+    /* Ciclo de passada: o frame 4 da folha esta virado para o lado
+       OPOSTO; espelhado, ele vira a passada contraria certa:
+       passada / passagem / passada oposta / passagem. anchorX alinha
+       a bacia de cada frame (larguras diferentes faziam o corpo
+       tremer). hx/hy = mao perto da camera no desenho original
+       (fracao do frame ja orientado p/ a direita): e nela que a arma
+       fica ancorada, sem braco desenhado por cima. */
+    var CYCLE=[{n:1,f:false,a:0.493,hx:0.075,hy:0.575},
+               {n:2,f:false,a:0.558,hx:0.085,hy:0.575},
+               {n:4,f:true, a:0.466,hx:0.075,hy:0.565},
+               {n:2,f:false,a:0.558,hx:0.085,hy:0.575}];
+    /* frame a cada ~15 unidades de tela percorridas: casa com o
+       tamanho da passada do desenho (antes era ~21 e ele deslizava) */
+    var ci=(e.moving&&!e.riding)?(Math.floor(e.walk*3.1)%4):1;
     var cf=CYCLE[ci];
     name="personagens-jogador-"+cf.n;h=PERSON_H*z;
     frameFlip=cf.f;anchorX=cf.a;
     if(flip)anchorX=1-anchorX;
+    e._frameName=name;e._frameFlip=frameFlip;e._anchorX=anchorX;
+    e._handFrac={x:flip?1-cf.hx:cf.hx,y:cf.hy};
+    e._handOff={x:(cf.hx-cf.a)*(h/sprAspect(name))*(flip?-1:1),
+                y:-(1-cf.hy)*h};
   }else if(kind==="npc"){name="personagens-npc-"+e.id;
     h=(e.id==="ze"?94:e.id==="marta"?89:91)*z;}
   else{name=ZOMBIE_SPR[type];h=(ZOMBIE_H[type]||88)*z;}
@@ -1935,40 +1913,28 @@ function drawPerson(e,kind,now,zOff){
   var bob=0,rot=0,squash=1,scaleX=1,skewX=0,offX=0,offY=0;
   if(e.deadT<=0){
   if(kind==="player"){
+    /* v18: sprite INTEGRO, sem deformar. Nada de skew, estreitar ou
+       girar o corpo (era isso que deixava o personagem "bugado" e
+       descolava a arma da mao). So o bob da passada, sincronizado
+       com os frames, e deslocamentos inteiros do corpo. */
     var aimEase=easeIO(e.aimK||0),crouchK=e.crouchK||0,runK=e.runK||0;
-    var phase=e.walk*3.61;
+    var phase=e.walk*4.87; /* 2 bobs por ciclo completo de passada */
     if(!e.riding&&amp>0.01){
-      /* bob sincronizado aos frames; mirando, o corpo firma a arma */
-      bob=Math.abs(Math.sin(phase))*(2.1+2.7*runK)*z*amp*
-          (1-0.45*aimEase)*(1-0.4*crouchK);
-      squash=1+(Math.abs(Math.sin(phase))-0.5)*0.032*amp;
-      scaleX=1-(Math.abs(Math.sin(phase))-0.5)*0.02*amp;
-      skewX=Math.sin(phase-0.85)*0.022*amp*(flip?-1:1)-sd.x*0.02*amp;
+      bob=Math.abs(Math.sin(phase))*(1.7+2.2*runK)*z*amp*
+          (1-0.4*aimEase)*(1-0.4*crouchK);
     }
-    if(!e.riding&&amp<0.99){ /* parado: respiracao, some ao andar */
-      var idleK=1-amp;
-      bob+=Math.sin(now*1.9)*0.75*z*idleK*(1-0.55*aimEase);
-      squash*=1+Math.sin(now*1.9)*0.009*idleK;
-      skewX+=Math.sin(now*0.72)*0.009*idleK;
-      rot+=Math.sin(now*0.6)*0.008*idleK;
+    if(!e.riding&&amp<0.99){ /* parado: respiracao leve, so sobe/desce */
+      bob+=Math.sin(now*1.9)*0.7*z*(1-amp)*(1-0.5*aimEase);
     }
-    rot+=(e.lean||0); /* inclinacao ao acelerar/mudar de direcao/correr */
-    if(!e.riding&&amp>0.01){ /* corpo entra no rumo: nao desliza de frente */
-      rot+=sd.x*0.055*amp*(0.6+0.4*runK);
-      skewX+=sd.x*0.030*amp;
-      offY+=sd.y*1.6*z*amp; /* subindo encolhe, descendo abre */
-    }
-    if(!e.riding)rot+=sdAim.x*0.055*aimEase; /* tronco entra na mira */
     if(!e.riding&&crouchK>0.01){
-      squash*=1-0.16*crouchK;rot+=(flip?-0.07:0.07)*crouchK;offY+=2.2*crouchK*z;
+      squash*=1-0.16*crouchK;offY+=2.2*crouchK*z;
     }
-    if(e.swingT>0){ /* tronco acompanha o golpe corpo a corpo */
+    if(e.swingT>0){ /* corpo avanca inteiro no golpe corpo a corpo */
       var swp=Math.sin(clamp(1-e.swingT/0.3,0,1)*Math.PI);
-      rot+=sdAim.x*swp*0.13;offX+=sdAim.x*swp*7*z;offY+=sdAim.y*swp*4*z;squash*=1+swp*0.03;
+      offX+=sdAim.x*swp*6*z;offY+=sdAim.y*swp*3.5*z;
     }else if(e.shotCd>0&&WEAPONS[player.weapon].kind!=="melee"){
       var rkw=WEAPONS[player.weapon],rk2=clamp(e.shotCd/rkw.rate,0,1);rk2*=rk2;
-      rot-=sdAim.x*rk2*0.04;offX-=sdAim.x*rk2*2.8*z; /* ombro absorve o recuo */
-      skewX-=sdAim.x*rk2*0.03;
+      offX-=sdAim.x*rk2*2.2*z;offY-=sdAim.y*rk2*1.2*z; /* recuo no corpo */
     }
     e._bobNow=bob;
   }else if(kind==="zombie"){
@@ -2046,20 +2012,27 @@ function drawPerson(e,kind,now,zOff){
   }
   /* virando de frente/de costas o corpo estreita: ilusao de rotacao
      em vez de espelho seco */
-  var faceK=type==="crawler"?0.62+0.38*Math.min(1,Math.abs(sd.x)*1.9)
-                            :0.74+0.26*Math.min(1,Math.abs(sd.x)*1.9);
-  scaleX*=faceK;
+  /* jogador nunca estreita/deforma (v18); zumbi/NPC mantem a ilusao */
+  if(kind!=="player"){
+    var faceK=type==="crawler"?0.62+0.38*Math.min(1,Math.abs(sd.x)*1.9)
+                              :0.74+0.26*Math.min(1,Math.abs(sd.x)*1.9);
+    scaleX*=faceK;
+  }
   /* levar dano: tronco recua, achata e a cabeca chicoteia */
   var hurtK=e.hurtT>0?clamp(e.hurtT/0.24,0,1):0;
   if(hurtK>0){
-    rot+=(sd.x<0?1:-1)*hurtK*0.09;squash*=1-hurtK*0.05;scaleX*=1+hurtK*0.03;
-    offX-=sd.x*hurtK*3.5*z;offY-=sd.y*hurtK*2*z;skewX-=sd.x*hurtK*0.065;
+    if(kind!=="player"){
+      rot+=(sd.x<0?1:-1)*hurtK*0.09;squash*=1-hurtK*0.05;scaleX*=1+hurtK*0.03;
+      skewX-=sd.x*hurtK*0.065;
+    }
+    offX-=sd.x*hurtK*3.5*z;offY-=sd.y*hurtK*2*z;
   }
   } /* fim animacao (vivo) */
   /* sombra nos pes (Etapa 4) acompanhando o bob: corpo no alto do passo
      projeta sombra menor e mais clara. Sem sombra propria quando
      montado (a do veiculo ja esta no chao). */
-  var bodyW=w||h*sprAspect(name);
+  var bodyW=w||h/sprAspect(name); /* sprAspect = altura/largura */
+  if(kind==="player"){e._bodyW=bodyW;e._bodyH=h;e._sprFlip=(flip!==frameFlip);}
   var bobK=clamp(bob/(5*z),0,1);
   var shRx=clamp(bodyW*0.46,17*z,62*z)*(1-0.14*bobK),groundY=p.y+(zOff||0)*z;
   var shA=1-0.3*bobK;
@@ -2095,7 +2068,7 @@ function drawPerson(e,kind,now,zOff){
       /* corpo e arma giram juntos: a arma continua ancorada na mao */
       ctx.save();ctx.translate(p.x,p.y+3*z);ctx.rotate(fallRot);
       ctx.translate(-p.x,-(p.y+3*z));
-      drawSpr(name,p.x,p.y+3*z,w,h,{flip:flip,alpha:fade,outline:1.15,anchorX:flip?0.442:0.558});
+      drawSpr(name,p.x,p.y+3*z,w,h,{flip:flip,alpha:fade,outline:1.15,anchorX:anchorX});
       if(player.hasFuel)
         drawSpr("itens-galao",p.x+(flip?14:-14)*z,p.y+3*z-30*z,null,30*z,{flip:flip,alpha:fade});
       drawPlayerWeapon(e,p,sdAim,now,p.y+3*z,flip,1);
@@ -2176,105 +2149,36 @@ function drawHpBar(e,p,h,z){
   ctx.fillStyle=brute?"#e0573f":e.type==="armored"?"#c8a44a":"#93c25e";
   ctx.fillRect(p.x-bw/2+1,by+1,(bw-2)*clamp(e.hp/e.maxHp,0,1),4*z);
 }
-/* Como cada arma e segurada: w = largura do sprite na tela, gx/gy = ponto
-   do punho dentro do sprite (fracao, calibrado no desenho: cabo da pistola,
-   garganta da coronha, empunhadura do arco, cabo do machado/facao),
-   fx/fy = guarda-mao onde a segunda mao segura (armas longas),
-   axis = angulo do cano/lamina no desenho original,
-   tipx/tipy = ponta (boca do cano) para o clarao do tiro.
-   A arma gira em torno do punho, e o braco procedural liga o ombro
-   ate esse punho: a mao fecha sobre a empunhadura, nada flutua. */
-/* tamanhos proporcionais ao corpo (92): a pistola tinha 33 e parecia
-   uma lamina cinza na mao; pontos de pegada recalibrados na arte */
+/* Como cada arma e segurada (v18): w = largura do sprite na tela
+   (maior que antes, para ler de longe no celular), gx/gy = ponto da
+   empunhadura dentro do sprite, axis = direcao do cano/lamina/flecha
+   no desenho original, tipx/tipy = boca do cano (clarao do tiro).
+   A arma gira em torno da mao ORIGINAL do sprite do jogador: o
+   personagem fica integro, com os bracos da folha do Rodrigo, e a
+   luva/dedos do proprio desenho sao redesenhados por cima da
+   empunhadura (drawOriginalHand) para a pegada aparecer. */
 var WEAPON_HOLD={
-  pistol:{w:26,gx:0.28,gy:0.66,axis:-0.08,tipx:0.96,tipy:0.16},
-  shotgun:{w:52,gx:0.47,gy:0.52,fx:0.75,fy:0.29,axis:-0.68,tipx:0.97,tipy:0.08},
-  smg:{w:42,gx:0.58,gy:0.78,fx:0.82,fy:0.62,axis:-0.32,tipx:0.96,tipy:0.30},
-  rifle:{w:56,gx:0.41,gy:0.61,fx:0.70,fy:0.38,axis:-0.62,tipx:0.98,tipy:0.06},
-  bow:{w:46,gx:0.50,gy:0.65,axis:-0.86,tipx:0.85,tipy:0.05},
-  axe:{w:40,gx:0.32,gy:0.74,axis:-0.73,tipx:0.88,tipy:0.28},
-  machete:{w:40,gx:0.15,gy:0.90,axis:-0.95,tipx:0.88,tipy:0.08}
+  pistol:{w:32,gx:0.24,gy:0.62,axis:-0.14,tipx:0.97,tipy:0.15},
+  shotgun:{w:58,gx:0.36,gy:0.62,axis:-0.76,tipx:0.97,tipy:0.07},
+  smg:{w:46,gx:0.36,gy:0.78,axis:-0.55,tipx:0.97,tipy:0.11},
+  rifle:{w:62,gx:0.34,gy:0.70,axis:-0.74,tipx:0.98,tipy:0.07},
+  bow:{w:50,gx:0.58,gy:0.68,axis:1.03,tipx:0.88,tipy:0.06},
+  axe:{w:42,gx:0.20,gy:0.82,axis:-0.83,tipx:0.88,tipy:0.28},
+  machete:{w:42,gx:0.12,gy:0.82,axis:-0.82,tipx:0.92,tipy:0.08}
 };
-/* Braco de verdade, com IK de dois ossos: ombro -> cotovelo -> punho.
-   O sprite do jogador nao tem mais bracos desenhados (apagados no
-   carregamento), entao estes sao os unicos bracos — e a mao fecha na
-   empunhadura de cada arma, em descanso, mirando e atirando.
-   Manga da jaqueta com ombreira, costura, punho e luva, nas cores da arte. */
-function drawArm(shX,shY,handX,handY,z,dark,prefSide){
-  var dx=handX-shX,dy=handY-shY;
-  var dist=Math.sqrt(dx*dx+dy*dy)||1;
-  var L1=15*z,L2=14*z,maxD=(L1+L2)*0.99;
-  var hx=handX,hy=handY;
-  if(dist>maxD){hx=shX+dx/dist*maxD;hy=shY+dy/dist*maxD;dist=maxD;dx=hx-shX;dy=hy-shY;}
-  if(dist<6*z){hx=shX+dx/dist*6*z;hy=shY+dy/dist*6*z;dist=6*z;dx=hx-shX;dy=hy-shY;}
-  /* cotovelo pela lei dos cossenos; entre os dois lados possiveis,
-     fica o que cai para fora e para baixo (gravidade), nunca dobrado
-     ao contrario nem atravessando o tronco */
-  var cosA=clamp((L1*L1+dist*dist-L2*L2)/(2*L1*dist),-1,1);
-  var a1=Math.atan2(dy,dx),a2=Math.acos(cosA);
-  var prefX=(prefSide||1)*0.75,prefY=0.9;
-  var ex1=shX+Math.cos(a1+a2)*L1,ey1=shY+Math.sin(a1+a2)*L1;
-  var ex2=shX+Math.cos(a1-a2)*L1,ey2=shY+Math.sin(a1-a2)*L1;
-  var score1=(ex1-shX)*prefX+(ey1-shY)*prefY;
-  var score2=(ex2-shX)*prefX+(ey2-shY)*prefY;
-  var ex=score1>=score2?ex1:ex2,ey=score1>=score2?ey1:ey2;
-  var sleeve=dark?"#35312c":"#47423b",sleeveHi=dark?"#4a453e":"#5d564c",
-      sleeveLo=dark?"#24211e":"#2e2a26";
-  ctx.lineCap="round";ctx.lineJoin="round";
-  function seg(x1,y1,x2,y2,w,color){
-    ctx.strokeStyle=color;ctx.lineWidth=w;
-    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-  }
-  /* manga afunilando, na largura do braco da arte (antes era grossa
-     demais e pendurada reta, parecendo lamina) */
-  seg(shX,shY,ex,ey,8.6*z,"rgba(14,12,10,0.92)");
-  seg(ex,ey,hx,hy,7.2*z,"rgba(14,12,10,0.92)");
-  seg(shX,shY,ex,ey,7.0*z,sleeve);
-  seg(ex,ey,hx,hy,5.8*z,sleeve);
-  seg(shX,shY+2.0*z,ex,ey+2.0*z,3.4*z,sleeveLo);
-  seg(ex,ey+1.7*z,hx,hy+1.7*z,2.8*z,sleeveLo);
-  seg(shX,shY-2.2*z,ex,ey-2.2*z,1.8*z,sleeveHi);
-  seg(ex,ey-1.8*z,hx,hy-1.8*z,1.5*z,sleeveHi);
-  /* punho da manga antes da luva */
-  var fl=Math.sqrt((hx-ex)*(hx-ex)+(hy-ey)*(hy-ey))||1;
-  seg(hx-(hx-ex)/fl*3.2*z,hy-(hy-ey)/fl*3.2*z,hx,hy,6.4*z,dark?"#211e1b":"#2b2723");
-  /* ombreira cobrindo o corte do sprite + alca da mochila */
-  ctx.save();ctx.translate(shX,shY);
-  ctx.rotate(Math.atan2(ey-shY,ex-shX)*0.30);
-  ctx.fillStyle="rgba(14,12,10,0.92)";
-  ctx.beginPath();ctx.ellipse(0,0,6.4*z,5.8*z,0,0,6.29);ctx.fill();
-  ctx.fillStyle=sleeve;
-  ctx.beginPath();ctx.ellipse(0,0,5.7*z,5.1*z,0,0,6.29);ctx.fill();
-  ctx.fillStyle=sleeveHi;
-  ctx.beginPath();ctx.ellipse(-1.0*z,-2.0*z,3.8*z,2.2*z,-0.4,0,6.29);ctx.fill();
-  ctx.strokeStyle="rgba(112,110,74,0.95)";ctx.lineWidth=2.2*z;
-  ctx.beginPath();ctx.moveTo(-3.8*z,-3.6*z);ctx.lineTo(2.8*z,3.9*z);ctx.stroke();
-  ctx.restore();
-  return {x:hx,y:hy};
-}
-/* Mao fechada NA empunhadura: luva por tras do cabo e dedos enrolados
-   na frente dele — a pegada aparece, a arma nao flutua. */
-function drawFist(hx,hy,ang,z,sc){
-  sc=sc||1;
-  ctx.save();ctx.translate(hx,hy);ctx.rotate(ang);
-  /* dorso da luva */
-  ctx.fillStyle="rgba(14,12,10,0.92)";
-  ctx.beginPath();ctx.ellipse(-0.6*z*sc,0,5.0*z*sc,4.4*z*sc,0,0,6.29);ctx.fill();
-  ctx.fillStyle="#3d332a";
-  ctx.beginPath();ctx.ellipse(-0.6*z*sc,0,4.4*z*sc,3.8*z*sc,0,0,6.29);ctx.fill();
-  /* dedos enrolados na frente do cabo (pele, como no sprite) */
-  for(var i=0;i<3;i++){
-    var fy=(i-1)*2.35*z*sc;
-    ctx.fillStyle="rgba(14,12,10,0.9)";
-    ctx.beginPath();ctx.ellipse(2.9*z*sc,fy,2.15*z*sc,1.55*z*sc,0.35,0,6.29);ctx.fill();
-    ctx.fillStyle=i===1?"#c08a5e":"#b57f57";
-    ctx.beginPath();ctx.ellipse(2.9*z*sc,fy,1.8*z*sc,1.25*z*sc,0.35,0,6.29);ctx.fill();
-  }
-  /* polegar por cima */
-  ctx.fillStyle="#a9764f";
-  ctx.beginPath();ctx.ellipse(0.6*z*sc,-3.4*z*sc,2.5*z*sc,1.35*z*sc,-0.5,0,6.29);ctx.fill();
-  ctx.fillStyle="rgba(255,232,196,0.20)";
-  ctx.beginPath();ctx.ellipse(-1.6*z*sc,-2.0*z*sc,2.4*z*sc,1.3*z*sc,-0.4,0,6.29);ctx.fill();
+/* Redesenha so a luva/dedos originais do sprite por cima da arma,
+   exatamente onde eles ja estavam: a mao fecha sobre a empunhadura
+   sem nenhum braco desenhado por codigo. */
+function drawOriginalHand(e,bx,baseY,squash){
+  var z=ZOOM,img=sprImg(e._frameName,e._sprFlip,null);
+  if(!img||!e._handFrac||!e._bodyW||!e._handOff)return;
+  var handX=bx+e._handOff.x,handY=baseY+e._handOff.y*squash;
+  var rx=4.8*z,ry=5.8*z*squash;
+  var srcRx=rx/e._bodyW*img.width,srcRy=5.8*z/e._bodyH*img.height;
+  var sx=e._handFrac.x*img.width-srcRx,sy=e._handFrac.y*img.height-srcRy;
+  ctx.save();
+  ctx.beginPath();ctx.ellipse(handX,handY,rx,ry,0,0,6.29);ctx.clip();
+  ctx.drawImage(img,sx,sy,srcRx*2,srcRy*2,handX-rx,handY-ry,rx*2,ry*2);
   ctx.restore();
 }
 function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
@@ -2282,138 +2186,77 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
   /* golpe rapido (V) mostra o machado/facao mesmo com outra arma equipada */
   var wid=e.swingT>0&&e.swingWeapon?e.swingWeapon:player.weapon;
   var w=WEAPONS[wid],hold=WEAPON_HOLD[wid];
-  var ang=Math.atan2(sd.y,sd.x);
-  var sBody=flip?-1:1; /* lado do corpo (espelho do sprite) */
-  /* estado de mira: 0 = arma abaixada na mao, 1 = levantada e apontada.
-     A transicao e animada em update() (player.aimK); aqui so interpola
-     posicao da mao e angulo da arma entre descanso e mira. */
+  var ang=Math.atan2(sd.y,sd.x); /* direcao da mira na tela */
+  var sBody=flip?-1:1;           /* lado para onde o corpo olha */
+  var sAim=sd.x<0?-1:1;          /* lado para onde a mira aponta */
+  /* estado de mira: 0 = arma abaixada na mao, 1 = apontada na mira.
+     A mao nao sai do lugar (e a mao do desenho); quem gira, suave,
+     e a arma em torno dela. */
   var aimEase=easeIO(e.aimK||0);
   if(e.swingT>0)aimEase=1;
-  var flipW=aimEase>0.45?(sd.x<0):flip;
-  var s=flipW?-1:1;
-  var longGun=hold.fx!==undefined;
-  /* mao principal: no descanso junto ao quadril, segurando a arma para
-     baixo; na mira sobe ao peito, perto do corpo (coronha no ombro nas
-     armas longas, braco estendido no arco) */
-  var restX=p.x+sBody*12.5*z,restY=baseY-38*z*squash;
-  var armSwing=0;
-  if(e.moving&&!e.riding&&aimEase<0.9){ /* braco balanca andando */
-    armSwing=Math.sin(e.walk*3.61)*(1-aimEase);
-    restX+=armSwing*3.4*z*sBody;restY+=Math.abs(Math.cos(e.walk*3.61))*1.3*z*(1-aimEase);
-  }
-  var reach=wid==="bow"?19:longGun?8.5:w.kind==="melee"?13:15;
-  var aimX=p.x+sd.x*reach*z,aimY=baseY-57*z*squash+sd.y*9*z;
-  /* mirando e andando, a mao compensa parte do bob (arma firme) */
-  aimY+=(e._bobNow||0)*0.55;
-  var handX=lerp(restX,aimX,aimEase),handY=lerp(restY,aimY,aimEase);
-  var rot;
+  var handX=p.x+(e._handOff?e._handOff.x:-sBody*18*z);
+  var handY=baseY+(e._handOff?e._handOff.y*squash:-39*z*squash);
+  var curAng;
   if(w.kind==="melee"){
-    var sweep;
     if(e.swingT>0){
       var prog=1-e.swingT/0.3;
-      sweep=-1.15+(1-Math.pow(1-prog,2))*2.0; /* levanta atras, desce na frente */
-      var push=Math.sin(prog*Math.PI);
-      handX+=sd.x*push*6*z;handY+=sd.y*push*3.5*z; /* braco acompanha o golpe */
-    }else{ /* descanso: lamina para baixo; mirando: arma o golpe atras */
-      sweep=lerp(-0.5+Math.sin(now*2.2)*0.05,-1.0,aimEase);
-    }
-    rot=ang+s*sweep-s*hold.axis;
-    if(e.swingT>0){
-      ctx.strokeStyle="rgba(240,240,230,0.32)";ctx.lineWidth=6*z;
+      var sweep=-1.15+(1-Math.pow(1-prog,2))*2.0;
+      curAng=ang+sAim*sweep;
+      ctx.strokeStyle="rgba(240,240,230,0.30)";ctx.lineWidth=6*z;
       ctx.beginPath();
-      ctx.arc(handX,handY,hold.w*0.78*z,ang+s*(sweep-0.85),ang+s*sweep,s<0);
+      ctx.arc(handX,handY,hold.w*0.72*z,ang+sAim*(sweep-0.85),curAng,sAim<0);
       ctx.stroke();
+    }else{ /* descanso: lamina p/ baixo e p/ frente; mirando: arma o golpe */
+      var restM=sBody>0?1.02:Math.PI-1.02;
+      var windM=ang-sAim*1.0;
+      curAng=restM+angDiff(windM,restM)*aimEase;
     }
   }else{
-    /* angulo do cano: descanso apontando p/ baixo e p/ frente, mira
-       exatamente na direcao do tiro; interpola pelo caminho curto */
-    var restAng=sBody>0?0.72:Math.PI-0.72;
-    if(wid==="bow")restAng=sBody>0?1.15:Math.PI-1.15; /* arco em pe, ao lado */
-    var curAng=restAng+angDiff(ang,restAng)*aimEase;
-    /* correcao do eixo do desenho; some ao mirar p/ cima/baixo, onde
-       o espelho troca, para nao dar salto */
-    var sEff=s*(0.35+0.65*Math.min(1,Math.abs(sd.x)*1.7));
-    if(aimEase<0.45)sEff=sBody;
-    if(wid==="bow"){
-      rot=curAng-sEff*0.70*aimEase-(1-aimEase)*sBody*0.12;
-      if(player.reloadT>0){handX-=sd.x*3*z*aimEase;handY-=sd.y*3*z*aimEase;}
-    }else{
-      rot=curAng-sEff*hold.axis;
-    }
-    /* tremida sutil da mira (respiracao), menor agachado */
-    if(aimEase>0.5&&e.shotCd<=0)
-      rot+=Math.sin(now*1.7)*0.006*aimEase*(e.crouch?0.45:1);
+    /* descanso apontando p/ baixo e p/ frente (arco em pe, ao lado);
+       na mira, exatamente na direcao do tiro, pelo caminho curto */
+    var restAng=wid==="bow"?(sBody>0?1.22:Math.PI-1.22)
+                           :(sBody>0?0.62:Math.PI-0.62);
+    curAng=restAng+angDiff(ang,restAng)*aimEase;
+    if(aimEase>0.5&&e.shotCd<=0) /* tremida sutil da mira */
+      curAng+=Math.sin(now*1.7)*0.006*aimEase*(e.crouch?0.45:1);
   }
-  /* recuo do tiro: a arma volta para a mao e a boca sobe um pouco */
+  /* recuo: a boca sobe e a empunhadura desliza 1px sob os dedos */
   if(w.kind==="gun"&&e.shotCd>0&&wid===player.weapon){
-    var recoil=clamp(e.shotCd/w.rate,0,1);
-    recoil*=recoil;
-    handX-=sd.x*recoil*4.5*z;handY-=sd.y*recoil*4.5*z;
-    rot-=s*recoil*0.07;
-  }else if(wid==="bow"&&e.shotCd>0){ /* corda soltando: arco recua um pouco */
+    var recoil=clamp(e.shotCd/w.rate,0,1);recoil*=recoil;
+    handX-=sd.x*recoil*1.4*z;handY-=sd.y*recoil*1.4*z;
+    curAng-=sAim*recoil*0.07;
+  }else if(wid==="bow"&&e.shotCd>0){
     var brk=clamp(e.shotCd/w.rate,0,1);brk*=brk;
-    handX-=sd.x*brk*3*z;handY-=sd.y*brk*3*z;
+    curAng-=sAim*brk*0.04;
   }
-  /* recarga: abaixa e volta, sem salto */
   if(w.kind==="gun"&&player.reloadT>0&&wid===player.weapon){
     var rp=1-clamp(player.reloadT/w.reload,0,1);
-    var dip=Math.sin(rp*Math.PI)*(0.35+0.65*aimEase);
-    handY+=dip*6*z;handX-=sd.x*dip*3*z;rot+=s*dip*0.5;
+    curAng+=sBody*Math.sin(rp*Math.PI)*(0.2+0.3*aimEase); /* abaixa p/ recarregar */
   }
-  /* troca de arma: sobe da cintura para a mao */
-  if(e.equipT>0&&wid===player.weapon){
+  if(e.equipT>0&&wid===player.weapon){ /* troca de arma: gira ate a mao */
     var ek=clamp(e.equipT/0.22,0,1);
-    handY+=ek*ek*15*z;rot+=s*ek*0.65;
+    curAng+=sBody*ek*ek*0.55;
   }
+  /* espelho so quando a arma cruza a vertical: sem salto no giro */
+  var flipW=Math.cos(curAng)<0;
+  var rot=flipW?curAng+hold.axis:curAng-hold.axis;
   var ww=hold.w*z,hh=ww*sprAspect(w.spr);
-  /* mirando p/ cima/baixo a arma estreita junto com o corpo */
-  var wScaleX=0.78+0.22*Math.min(1,Math.abs(sd.x)*1.9);
-  /* ponto do sprite -> tela, girando em torno do punho */
   var cosr=Math.cos(rot),sinr=Math.sin(rot);
   function sprPt(fx,fy){
-    var lx=(fx-hold.gx)*ww*wScaleX,ly=(fy-hold.gy)*hh;
+    var lx=(fx-hold.gx)*ww,ly=(fy-hold.gy)*hh;
     if(flipW)ly=-ly;
     return {x:handX+lx*cosr-ly*sinr,y:handY+lx*sinr+ly*cosr};
   }
-  /* ombros: o da frente acompanha o lado da mira ao levantar a arma */
-  var shOff=lerp(sBody*10.5,s*10.5,aimEase)*z;
-  var shX=p.x+shOff,shY=baseY-66*z*squash;
-  var sh2X=p.x-lerp(sBody*10,s*10,aimEase)*z,sh2Y=baseY-65*z*squash;
-  /* segunda mao: descansa no quadril oposto (balancando ao andar) e
-     sobe para o guarda-mao / cabo / corda conforme a mira levanta */
-  var supRestX=p.x-sBody*12.5*z-armSwing*3.4*z*sBody;
-  var supRestY=baseY-38*z*squash+Math.abs(Math.cos(e.walk*3.61))*1.3*z*(1-aimEase);
-  var supX,supY,supK=aimEase;
-  if(longGun){
-    var fp=sprPt(hold.fx,hold.fy);
-    supX=lerp(supRestX,fp.x,supK);supY=lerp(supRestY,fp.y,supK);
-  }else if(wid==="bow"){
-    /* mao da corda puxa ate perto do rosto */
-    supX=lerp(supRestX,handX-sd.x*15*z,supK);
-    supY=lerp(supRestY,handY-4*z+sd.y*2*z,supK);
-  }else if(wid==="pistol"){ /* pistola mirando: as duas maos na arma */
-    supX=lerp(supRestX,handX-sd.x*2.5*z,supK);
-    supY=lerp(supRestY,handY+3.2*z,supK);
-  }else{ /* corpo a corpo: uma mao so, braco livre balanca */
-    supX=supRestX;supY=supRestY;
-    if(e.swingT>0){supX-=sd.x*7*z;supY-=3*z;}
-  }
-  /* bracos por cima do corpo, por baixo da arma */
-  /* cotovelo cai para o lado de fora do corpo (bend pelo lado do ombro) */
-  var supHand=drawArm(sh2X,sh2Y,supX,supY,z,true,sh2X<p.x?-1:1);
-  var mainHand=drawArm(shX,shY,handX,handY,z,false,shX<p.x?-1:1);
-  /* a arma nasce na mao alcancada pelo IK (nunca flutua alem do braco) */
-  handX=mainHand.x;handY=mainHand.y;supX=supHand.x;supY=supHand.y;
   drawSpr(w.spr,handX+1.2*z,handY+1.6*z,ww,null,
-    {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy,scaleX:wScaleX,
-     variant:"sil",alpha:0.38});
+    {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy,
+     variant:"sil",alpha:0.35});
   drawSpr(w.spr,handX,handY,ww,null,
-    {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy,scaleX:wScaleX});
+    {rot:rot,flipY:flipW,anchorX:hold.gx,anchor:hold.gy});
   if(wid==="bow"){
-    /* corda entre as pontas, puxada pela mao de apoio ao mirar */
-    var tipA=sprPt(0.85,0.05),tipB=sprPt(0.07,0.92);
-    var pullX=lerp((tipA.x+tipB.x)/2,supX,supK);
-    var pullY=lerp((tipA.y+tipB.y)/2,supY,supK);
+    /* corda entre as pontas, puxada para tras conforme a mira levanta */
+    var tipA=sprPt(0.88,0.06),tipB=sprPt(0.06,0.94);
+    var pullX=(tipA.x+tipB.x)/2-sd.x*13*z*aimEase;
+    var pullY=(tipA.y+tipB.y)/2-sd.y*13*z*aimEase;
     ctx.strokeStyle="rgba(226,214,190,0.85)";ctx.lineWidth=1.3*z;
     ctx.beginPath();ctx.moveTo(tipA.x,tipA.y);
     ctx.lineTo(pullX,pullY);ctx.lineTo(tipB.x,tipB.y);ctx.stroke();
@@ -2421,18 +2264,16 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
       ctx.strokeStyle="rgba(190,150,100,0.95)";ctx.lineWidth=1.8*z;
       ctx.beginPath();
       ctx.moveTo(pullX,pullY);
-      ctx.lineTo(handX+sd.x*26*z,handY+sd.y*26*z);ctx.stroke();
+      ctx.lineTo(handX+sd.x*27*z,handY+sd.y*27*z);ctx.stroke();
       ctx.fillStyle="#cfd6da";
       ctx.beginPath();
-      ctx.arc(handX+sd.x*27*z,handY+sd.y*27*z,1.9*z,0,6.29);ctx.fill();
+      ctx.arc(handX+sd.x*28*z,handY+sd.y*28*z,1.9*z,0,6.29);ctx.fill();
     }
   }
-  /* maos fechadas por cima da empunhadura: a pegada fica visivel */
-  drawFist(supX,supY,(longGun||wid==="bow")?rot+s*0.45:1.2,z,0.92);
-  drawFist(handX,handY,rot+s*0.45,z,1);
+  /* a mao original por cima da empunhadura: pegada de verdade */
+  drawOriginalHand(e,p.x,baseY,squash);
   if(muzzleT>0&&w.kind==="gun"&&wid===player.weapon){
-    /* clarao na boca do cano de verdade, alongado na direcao do tiro e
-       do tamanho da arma (espingarda/rifle maiores que pistola/SMG) */
+    /* clarao na boca do cano, alongado na direcao do tiro */
     var mp=sprPt(hold.tipx,hold.tipy),mx=mp.x,my=mp.y;
     var fl2=19*muzzleScale*(0.85+Math.random()*0.35)*z;
     ctx.save();ctx.globalCompositeOperation="lighter";
@@ -2442,7 +2283,7 @@ function drawPlayerWeapon(e,p,sd,now,baseY,flip,squash){
     mg.addColorStop(1,"rgba(255,120,40,0)");
     ctx.fillStyle=mg;ctx.beginPath();
     ctx.ellipse(fl2*0.55,0,fl2*1.5,fl2*0.62,0,0,6.29);ctx.fill();
-    ctx.fillStyle="rgba(255,214,140,0.85)"; /* pontas do clarao */
+    ctx.fillStyle="rgba(255,214,140,0.85)";
     [[1.9,0],[1.15,0.55],[1.15,-0.55],[0.75,0.95],[0.75,-0.95]].forEach(function(sp){
       ctx.beginPath();ctx.moveTo(0,0);
       ctx.lineTo(fl2*sp[0],fl2*sp[1]);
@@ -3831,7 +3672,7 @@ var buildBtns={};
     var def=BUILD_DEFS[kind];
     var btn=document.createElement("button");
     btn.className="buildBtn";btn.type="button";
-    btn.innerHTML="<span class='ic'><img src='"+spriteSrc(def.spr)+"' alt=''></span>"+({barricade:"Barric."}[kind]||def.name)+
+    btn.innerHTML="<span class='ic'><img src='assets/sprites/"+def.spr+".webp' alt=''></span>"+({barricade:"Barric."}[kind]||def.name)+
       "<span class='cost'>"+sprIcon("itens-madeira")+def.wood+
       (def.metal?" "+sprIcon("itens-metal")+def.metal:"")+"</span>";
     btn.addEventListener("click",function(){initAudio();selectPiece(kind);});
@@ -4476,7 +4317,7 @@ function npcQuestReady(n){
 function openDialogue(n){
   currentNpc=n;modalOpen=true;
   document.getElementById("dialogueModal").classList.remove("hidden");
-  document.getElementById("dialoguePortrait").src=spriteSrc("personagens-npc-"+n.id);
+  document.getElementById("dialoguePortrait").src="assets/sprites/personagens-npc-"+n.id+".webp";
   document.getElementById("dialogueKicker").textContent=n.role;
   document.getElementById("dialogueName").textContent=n.name.toUpperCase();
   var lines=NPC_LINES[n.id],txt,action;
