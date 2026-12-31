@@ -1,1005 +1,529 @@
-"use strict";
-/* ============================================================
-   Estrada Morta — mundo/mundo.js  (Etapa 2 · PixiJS v8)
-   O MUNDO passa a ser desenhado pelo PixiJS (WebGL):
-   - chão em blocos (tiles isométricos por zona, reaproveitando
-     tileKind/floorSprite da lógica atual) + pontes;
-   - prédios exploráveis, capela, casas e todos os objetos
-     estáticos (árvores, lápides, cercas, postes, carros
-     parados, móveis, placas...) como sprites/Graphics Pixi;
-   - objetos dinâmicos do mundo: caixas, nós de recurso,
-     tambores, construções do jogador, moto, carro e
-     armadilhas.
-   Ordenação por profundidade com zIndex = (x+y)*10 + prioridade
-   (a mesma chave do desenho Canvas), culling pelo que está na
-   tela e fade dos objetos altos quando o jogador está atrás —
-   igual ao comportamento atual.
+/* Estrada Morta v21 — mundo: cidadezinha isométrica em tiles.
+   Ruas, calçadas, grama, 16 casas exploráveis (telhado some ao entrar,
+   paredes da frente ficam transparentes), móveis com loot, portas que
+   abrem/fecham, árvores, carros e postes. Colisão em grade de tiles. */
+(function () {
+  "use strict";
+  window.EM = window.EM || {};
+  var MAP_W = 72, MAP_H = 72, WALL_H = 74;
 
-   Personagens, zumbis, itens com brilho, projéteis, partículas,
-   luz e clima continuam no Canvas por cima (Etapas 3-5).
-   Colisão, missões, salvamento e controles não mudam: este
-   módulo só lê o estado pela ponte window.EstradaMorta.
+  EM.Itens = {
+    comida:   { nome: "Comida enlatada", icone: "assets/sprites/itens-comida.webp", uso: "Comer" },
+    agua:     { nome: "Garrafa de água", icone: "assets/sprites/itens-agua.webp", uso: "Beber" },
+    bandagem: { nome: "Bandagem", icone: "assets/sprites/itens-bandagem.webp", uso: "Usar" },
+    kit:      { nome: "Kit médico", icone: "assets/sprites/itens-kit-medico.webp", uso: "Usar" },
+    municao:  { nome: "Munição de pistola", icone: "assets/sprites/itens-municao-pistola.webp", uso: null }
+  };
+  EM.Armas = {
+    facao:   { nome: "Facão", tipo: "melee", dano: 36, alcance: 1.45, recarga: 0.42, sprite: "facao", altura: 40 },
+    machado: { nome: "Machado", tipo: "melee", dano: 58, alcance: 1.5, recarga: 0.68, sprite: "machado", altura: 46 },
+    pistola: { nome: "Pistola", tipo: "tiro", dano: 55, alcance: 11, recarga: 0.36, sprite: "pistola", altura: 34, pente: 8 }
+  };
 
-   O desenho é chamado de dentro do loop do jogo (render em
-   game.js), no mesmo quadro e com a mesma câmera/tremor, para
-   o mundo Pixi nunca atrasar um quadro atrás dos personagens.
-   Se o Pixi não estiver ativo, game.js desenha tudo no Canvas
-   como antes (fallback sem rede/WebGL).
-   ============================================================ */
-window.EM = window.EM || {};
-
-EM.mundo = (function () {
-  var app = null, tex = null, dados = null, util = null;
-  var raiz = null;        /* container do mundo (escala = zoom) */
-  var chao = null;        /* tiles + pontes */
-  var objetos = null;     /* prédios e objetos, y-sort por zIndex */
-  var camera = null;      /* CameraIso (projeção) */
-  var ativo = false, ultimoRes = 0;
-
-  var tiles = {};         /* "tx,ty" -> sprite do bloco de chão */
-  var faixaTiles = "";    /* última faixa de tiles montada */
-  var pontes = [];
-  var vistasEstaticas = new Map();  /* objeto -> vista */
-  var vistasDinamicas = new Map();
-  var refEstaticos = null;
-  var carimbo = 0;
-  var texBrilho = null;   /* brilho radial p/ caixas raras */
-
-  var FLOOR_FY = { "pisos-faixa-pedestre": 0.486, "pisos-ponte": 0.426,
-                   "pisos-terra": 0.424 };
-  /* variantes de cor do Canvas (filtros) aproximadas por tinta;
-     o atlas da Etapa 6 pode assar as variantes de verdade */
-  var TINTA = { gray: 0xa9a49b, dark: 0x9a9a9a, cem: 0xc9cec4,
-                hay: 0xecc97c, hue1: 0xcfe0d2, hue2: 0xe2d2e8,
-                warm: 0xffe3ba };
-  var DPR_QUALIDADE = { baixo: [1, 900000], medio: [1.15, 1100000],
-                        alto: [1.5, 2000000] };
-
-  function proj(x, y, z) {
-    return { x: (x - y) * 0.5, y: (x + y) * 0.25 - (z || 0) };
+  function rng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
   }
-  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-
-  /* ---------- peças reutilizáveis ---------- */
-
-  /* sprite ancorado pelo centro horizontal e pela base (como o
-     drawSpr do Canvas); largura OU altura em unidades de mundo */
-  function sprite(nome, largura, altura, flip, tinta) {
-    var t = tex[nome];
-    if (!t) return null;
-    var s = new PIXI.Sprite(t);
-    var esc = largura != null ? largura / t.width : altura / t.height;
-    s.scale.set(flip ? -esc : esc, esc);
-    s.anchor.set(0.5, 1);
-    if (tinta) s.tint = tinta;
-    s.userData = { esc: esc, nome: nome };
-    return s;
-  }
-  function redimensionar(s, largura, altura, flip) {
-    if (!s) return;
-    var t = tex[s.userData.nome];
-    var esc = largura != null ? largura / t.width : altura / t.height;
-    s.scale.set(flip ? -esc : esc, esc);
-    s.userData.esc = esc;
+  function shade(hex, f) {
+    var r = Math.min(255, ((hex >> 16) & 255) * f), g = Math.min(255, ((hex >> 8) & 255) * f),
+        b = Math.min(255, (hex & 255) * f);
+    return (r << 16) | (g << 8) | b;
   }
 
-  /* elipse de sombra unitária, escalada (sem redesenhar) */
-  function sombraElipse(rx, ry, alpha) {
-    var g = new PIXI.Graphics();
-    g.ellipse(0, 0, 1, 1).fill({ color: 0x080a12, alpha: 1 });
-    g.scale.set(rx, ry);
-    g.alpha = alpha;
-    g.zIndex = -2;
-    return g;
-  }
+  var HOUSE_DEFS = [
+    { x: 6,  y: 6,  w: 9, h: 7, nome: "Casa da Rua das Flores", tema: "casa",    parede: 0xd9c9a3, telhado: 0x8a4632 },
+    { x: 20, y: 5,  w: 8, h: 7, nome: "Casa azul",              tema: "casa",    parede: 0xa9bfd0, telhado: 0x4c5a68 },
+    { x: 6,  y: 19, w: 8, h: 7, nome: "Casa da esquina",        tema: "casa",    parede: 0xcbb59a, telhado: 0x74553a },
+    { x: 19, y: 18, w: 10, h: 8, nome: "Mercadinho Bom Preço",  tema: "mercado", parede: 0xd8d2b8, telhado: 0x3f6b5a },
+    { x: 44, y: 6,  w: 9, h: 7, nome: "Casa do jardim",         tema: "casa",    parede: 0xc9d2ae, telhado: 0x8a4632 },
+    { x: 58, y: 5,  w: 8, h: 8, nome: "Casa grande",            tema: "casa",    parede: 0xe0d3b8, telhado: 0x5d4a68 },
+    { x: 44, y: 19, w: 9, h: 7, nome: "Posto policial",         tema: "policia", parede: 0xb8c4cc, telhado: 0x37424e },
+    { x: 58, y: 20, w: 8, h: 7, nome: "Casa amarela",           tema: "casa",    parede: 0xe3cf92, telhado: 0x8a5a32 },
+    { x: 6,  y: 45, w: 9, h: 7, nome: "Casa do quintal",        tema: "casa",    parede: 0xd3b8a6, telhado: 0x74553a },
+    { x: 20, y: 46, w: 8, h: 7, nome: "Casa verde",             tema: "casa",    parede: 0xaec4a4, telhado: 0x4c5a68 },
+    { x: 6,  y: 58, w: 9, h: 7, nome: "Oficina do Zé",          tema: "oficina", parede: 0xc2b49c, telhado: 0x5a5a5e },
+    { x: 20, y: 58, w: 9, h: 7, nome: "Casa da varanda",        tema: "casa",    parede: 0xdcc7ac, telhado: 0x8a4632 },
+    { x: 44, y: 45, w: 10, h: 8, nome: "Clínica Santa Rita",    tema: "clinica", parede: 0xe4e6da, telhado: 0x4a7d8c },
+    { x: 58, y: 46, w: 8, h: 7, nome: "Casa de tijolos",        tema: "casa",    parede: 0xc08a6e, telhado: 0x5d4034 },
+    { x: 45, y: 59, w: 8, h: 7, nome: "Casa do fundo",          tema: "casa",    parede: 0xcdbfa5, telhado: 0x74553a },
+    { x: 58, y: 59, w: 8, h: 7, nome: "Casa do portão",         tema: "casa",    parede: 0xb9c8b4, telhado: 0x8a4632 }
+  ];
 
-  /* sombra projetada no chão (polígono isométrico), igual ao
-     groundShadow do Canvas; redesenhada quando o sol anda */
-  /* origem = posição isométrica do container da vista */
-  function desenharSombraChao(g, x, y, w, h, altura, origem, sv, ligada) {
-    g.clear();
-    if (!ligada) return;
-    var dx = sv.x * altura * 0.55, dy = sv.y * altura * 0.4;
-    var pts = [[x + dx, y + dy], [x + w + dx, y + dy],
-               [x + w + dx * 1.7, y + h + dy * 1.7],
-               [x + dx * 1.7, y + h + dy * 1.7]];
-    var o = origem;
-    var flat = [];
-    for (var i = 0; i < 4; i++) {
-      var p = proj(pts[i][0], pts[i][1]);
-      flat.push(p.x - o.x, p.y - o.y);
+  function generate() {
+    var R = EM.Render, rand = rng(20261231);
+    /* limpa o mundo anterior */
+    var layer = R.R.world;
+    while (layer.children.length) {
+      var ch = layer.children[0];
+      layer.removeChild(ch); ch.destroy({ children: true });
     }
-    g.poly(flat).fill({ color: 0x080a12, alpha: sv.alpha });
-  }
-
-  /* caixa isométrica (móveis), igual ao drawBox do Canvas */
-  function caixaIso(g, x, y, w, h, altura, paredeS, paredeE, teto, ox, oy) {
-    var o = proj(ox, oy);
-    function P(px, py, pz) {
-      var p = proj(px, py, pz);
-      return [p.x - o.x, p.y - o.y];
+    var W = {
+      w: MAP_W, h: MAP_H,
+      tiles: new Uint8Array(MAP_W * MAP_H),   /* 0 grama 1 rua 2 calçada 3 terra 4 madeira 5 piso frio 6 concreto */
+      solid: new Uint8Array(MAP_W * MAP_H),
+      walls: new Uint8Array(MAP_W * MAP_H),
+      houses: [], containers: [], doors: [], lamps: [], beds: [],
+      highlight: null, spawn: { x: 8.5, y: 9.5 }
+    };
+    function idx(x, y) { return y * MAP_W + x; }
+    function setTile(x, y, t) { if (x >= 0 && y >= 0 && x < MAP_W && y < MAP_H) W.tiles[idx(x, y)] = t; }
+    function setSolid(x, y, wall) {
+      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return;
+      W.solid[idx(x, y)] = 1; if (wall) W.walls[idx(x, y)] = 1;
     }
-    function face(a, b, bt, at, cor) {
-      g.poly([a[0], a[1], b[0], b[1], bt[0], bt[1], at[0], at[1]])
-       .fill({ color: cor, alpha: 1 });
+    /* ---- base: grama com manchas de terra ---- */
+    var x, y, i;
+    for (i = 0; i < 90; i++) {
+      var cx = (rand() * MAP_W) | 0, cy = (rand() * MAP_H) | 0, r = 1 + rand() * 2.4;
+      for (y = Math.max(0, cy - 3); y < Math.min(MAP_H, cy + 4); y++)
+        for (x = Math.max(0, cx - 3); x < Math.min(MAP_W, cx + 4); x++)
+          if (Math.hypot(x - cx, y - cy) < r && rand() < 0.75) setTile(x, y, 3);
     }
-    var SW = P(x, y + h), SE = P(x + w, y + h), NE = P(x + w, y), NW = P(x, y);
-    var SWt = P(x, y + h, altura), SEt = P(x + w, y + h, altura),
-        NEt = P(x + w, y, altura), NWt = P(x, y, altura);
-    face(SW, SE, SEt, SWt, paredeS);
-    face(SE, NE, NEt, SEt, paredeE);
-    face(NWt, NEt, SEt, SWt, teto);
-    g.poly([NWt[0], NWt[1], NEt[0], NEt[1], SEt[0], SEt[1], SWt[0], SWt[1]])
-     .stroke({ color: 0x000000, alpha: 0.35, width: 2 });
-  }
-  function corHex(css) {
-    return parseInt(String(css).replace("#", ""), 16) || 0x888888;
-  }
+    /* ---- ruas em cruz + calçadas ---- */
+    for (y = 0; y < MAP_H; y++) { for (x = 34; x <= 37; x++) setTile(x, y, 1); setTile(33, y, 2); setTile(38, y, 2); }
+    for (x = 0; x < MAP_W; x++) { for (y = 34; y <= 37; y++) setTile(x, y, 1); setTile(x, 33, 2); setTile(x, 38, 2); }
+    /* bordas do mapa: mata fechada (sólida) */
+    for (i = 0; i < MAP_W; i++) { setSolid(i, 0); setSolid(i, 1); setSolid(i, MAP_H - 1); setSolid(i, MAP_H - 2); }
+    for (i = 0; i < MAP_H; i++) { setSolid(0, i); setSolid(1, i); setSolid(MAP_W - 1, i); setSolid(MAP_W - 2, i); }
 
-  function texto(txt, tamanho, cor, peso) {
-    var t = new PIXI.Text({
-      text: txt,
-      style: {
-        fontFamily: "'Chakra Petch',sans-serif",
-        fontSize: tamanho,
-        fontWeight: peso || "800",
-        fill: cor,
-        stroke: { color: 0x000000, width: 3.5, alpha: 0.7 },
-        align: "center"
-      },
-      resolution: 2
+    /* ---- casas ---- */
+    HOUSE_DEFS.forEach(function (def, hi) {
+      var house = {
+        id: hi, x: def.x, y: def.y, w: def.w, h: def.h, nome: def.nome, tema: def.tema,
+        parede: def.parede, telhado: def.telhado, frontWalls: [], roof: null, roofAlpha: 1
+      };
+      var doorX = def.x + ((def.w / 2) | 0), doorY = def.y + def.h - 1;
+      house.doorX = doorX; house.doorY = doorY;
+      var floorType = (def.tema === "clinica" || def.tema === "mercado" || def.tema === "policia") ? 5
+                    : def.tema === "oficina" ? 6 : 4;
+      for (y = def.y; y < def.y + def.h; y++)
+        for (x = def.x; x < def.x + def.w; x++) setTile(x, y, floorType);
+      /* caminho de terra da porta até a rua/calçada mais próxima */
+      var py = doorY + 1;
+      while (py < MAP_H - 2 && W.tiles[idx(doorX, py)] === 0) { setTile(doorX, py, 3); py++; }
+      /* paredes do perímetro (porta fica aberta no tile) */
+      for (x = def.x; x < def.x + def.w; x++) {
+        addWall(house, x, def.y, false);
+        if (x !== doorX) addWall(house, x, def.y + def.h - 1, true);
+      }
+      for (y = def.y + 1; y < def.y + def.h - 1; y++) {
+        addWall(house, def.x, y, false);
+        addWall(house, def.x + def.w - 1, y, true);
+      }
+      /* divisória interna com vão */
+      var partX = def.x + Math.max(3, (def.w / 2) | 0);
+      var gapY = def.y + 2 + ((rand() * (def.h - 4)) | 0);
+      house.partX = partX;
+      /* divisória para antes da sala sul: a porta nunca cai num beco */
+      for (y = def.y + 1; y < def.y + def.h - 2; y++) {
+        if (y === gapY) continue;
+        addWall(house, partX, y, true, true);
+      }
+      /* porta */
+      var door = { id: W.doors.length, x: doorX, y: doorY, house: house, open: false, broken: false, hp: 70, gfx: null };
+      door.gfx = drawDoor(door);
+      W.doors.push(door); house.door = door;
+      /* telhado */
+      house.roof = drawRoof(house);
+      layer.addChild(house.roof);
+      /* móveis + loot */
+      furnish(W, house, rand, setSolid);
+      W.houses.push(house);
     });
-    t.anchor.set(0.5, 0.5);
-    return t;
-  }
 
-  /* chama animada (fogueira/tambor em chamas): a versão Pixi do
-     drawFlame; efeitos completos são a Etapa 5 */
-  function chama() {
-    var g = new PIXI.Graphics();
-    g.zIndex = 3;
-    g.blendMode = "add";
-    return g;
-  }
-  function desenharChama(g, x, y, s, now) {
-    var fl = Math.sin(now * 11 + x) * 4 * s + Math.sin(now * 23) * 2 * s;
-    g.clear();
-    g.moveTo(-15 * s, 0)
-     .quadraticCurveTo(-6 * s, -30 * s - fl, 0, -46 * s - fl)
-     .quadraticCurveTo(8 * s, -28 * s + fl, 15 * s, 0)
-     .closePath()
-     .fill({ color: 0xff8c32, alpha: 0.75 });
-    g.moveTo(-8 * s, 0)
-     .quadraticCurveTo(-3 * s, -18 * s - fl * 0.6, 0, -28 * s - fl * 0.6)
-     .quadraticCurveTo(4 * s, -16 * s + fl * 0.6, 8 * s, 0)
-     .closePath()
-     .fill({ color: 0xffd278, alpha: 0.95 });
-    g.position.set(x, y);
-  }
+    function addWall(house, wx, wy, front, inner) {
+      setSolid(wx, wy, true);
+      var colors = {
+        top: shade(house.parede, 1.08),
+        south: shade(house.parede, front ? 0.92 : 0.8),
+        east: shade(house.parede, 0.72)
+      };
+      if (inner) { colors.top = 0xe8e0cc; colors.south = 0xd8cdb2; colors.east = 0xc4b696; }
+      var g = R.box(1, 1, WALL_H, colors);
+      var p = R.iso(wx, wy); g.position.set(p.x, p.y);
+      g.zIndex = (wx + wy) * 10 + 4;
+      /* janela em algumas paredes da frente */
+      if (front && !inner && ((wx * 7 + wy * 13) % 3 === 0)) {
+        var win = new PIXI.Graphics();
+        var south = (wy === house.y + house.h - 1);
+        var pts = south ? [[-32, -36], [-8, -24], [-8, -2], [-32, -14]]
+                        : [[8, -30], [32, -42], [32, -20], [8, -8]];
+        win.poly(pts.flat())
+          .fill({ color: 0x2c3e4a, alpha: 0.92 })
+          .stroke({ width: 2, color: 0xf0ead8, alpha: 0.85 });
+        g.addChild(win);
+      }
+      layer.addChild(g);
+      if (front) house.frontWalls.push(g);
+      return g;
+    }
+    function drawDoor(door) {
+      var g = new PIXI.Container();
+      var panel = R.box(0.94, 0.94, 68, { top: 0x7a5636, south: 0x6b4a2e, east: 0x54381f });
+      var knob = new PIXI.Graphics();
+      knob.circle(-14, -8, 3.4).fill(0xd8c796);
+      panel.addChild(knob);
+      var off = R.iso(0.03, 0.03); panel.position.set(off.x, off.y);
+      g.addChild(panel); g.userData = { panel: panel };
+      var p = R.iso(door.x, door.y); g.position.set(p.x, p.y);
+      g.zIndex = (door.x + door.y) * 10 + 4;
+      layer.addChild(g);
+      return g;
+    }
+    function drawRoof(house) {
+      var g = new PIXI.Graphics();
+      var x0 = house.x - 0.35, y0 = house.y - 0.35, x1 = house.x + house.w + 0.35, y1 = house.y + house.h + 0.35;
+      var yMid = (y0 + y1) / 2, H = WALL_H, RH = WALL_H + 36;
+      var A = R.iso(x0, y0), B = R.iso(x1, y0), C = R.iso(x1, y1), D = R.iso(x0, y1);
+      var RA = R.iso(x0, yMid), RB = R.iso(x1, yMid);
+      var colN = shade(house.telhado, 0.82), colS = house.telhado, colG = shade(house.parede, 0.95);
+      /* empenas (triângulos laterais) */
+      g.poly([A.x, A.y - H, D.x, D.y - H, RA.x, RA.y - RH]).fill(colG);
+      g.poly([B.x, B.y - H, C.x, C.y - H, RB.x, RB.y - RH]).fill(shade(colG, 0.85));
+      /* planos do telhado */
+      g.poly([A.x, A.y - H, B.x, B.y - H, RB.x, RB.y - RH, RA.x, RA.y - RH]).fill(colN);
+      g.poly([RA.x, RA.y - RH, RB.x, RB.y - RH, C.x, C.y - H, D.x, D.y - H]).fill(colS);
+      /* linhas de telha no plano sul */
+      for (var t = 0.22; t < 1; t += 0.22) {
+        var lx1 = RA.x + (D.x - RA.x) * t, ly1 = (RA.y - RH) + ((D.y - H) - (RA.y - RH)) * t;
+        var lx2 = RB.x + (C.x - RB.x) * t, ly2 = (RB.y - RH) + ((C.y - H) - (RB.y - RH)) * t;
+        g.moveTo(lx1, ly1).lineTo(lx2, ly2).stroke({ width: 1.6, color: 0x000000, alpha: 0.16 });
+      }
+      g.moveTo(RA.x, RA.y - RH).lineTo(RB.x, RB.y - RH)
+        .stroke({ width: 4, color: shade(house.telhado, 0.62), alpha: 0.9 });
+      g.zIndex = (house.x + house.w + house.y + house.h) * 10 + 60;
+      return g;
+    }
 
-  function brilhoRadial() {
-    if (texBrilho) return texBrilho;
-    var c = document.createElement("canvas");
-    c.width = c.height = 128;
-    var g = c.getContext("2d");
-    var gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
-    gr.addColorStop(0, "rgba(255,255,255,1)");
-    gr.addColorStop(0.35, "rgba(255,255,255,0.55)");
-    gr.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = gr;
-    g.fillRect(0, 0, 128, 128);
-    texBrilho = PIXI.Texture.from(c);
-    return texBrilho;
-  }
-
-  /* ---------- chão em blocos ---------- */
-
-  function atualizarChao(d) {
-    var TILE = 100, vr = d.viewRect;
-    var tx0 = Math.max(0, Math.floor(vr.minX / TILE) - 1),
-        tx1 = Math.min(56, Math.ceil(vr.maxX / TILE) + 1),
-        ty0 = Math.max(0, Math.floor(vr.minY / TILE) - 1),
-        ty1 = Math.min(56, Math.ceil(vr.maxY / TILE) + 1);
-    var faixa = tx0 + "," + tx1 + "," + ty0 + "," + ty1;
-    if (faixa === faixaTiles) return;   /* câmera dentro da mesma faixa */
-    faixaTiles = faixa;
-    var vistos = {};
-    for (var ty = ty0; ty < ty1; ty++) {
-      for (var tx = tx0; tx < tx1; tx++) {
-        var chave = tx + "," + ty;
-        vistos[chave] = 1;
-        var s = tiles[chave];
-        if (!s) {
-          var cx = tx * TILE + 50, cy = ty * TILE + 50;
-          var kind = util.tileKind(cx, cy);
-          var nome = util.floorSprite(kind, tx, ty, cx, cy);
-          var t = tex[nome];
-          if (!t) continue;
-          s = new PIXI.Sprite(t);
-          var esc = (TILE * 1.045) / t.width;
-          var flip = nome !== "pisos-faixa-pedestre" &&
-                     util.hash(tx * 7 + 3, ty * 3 + 9) > 0.5;
-          s.scale.set(flip ? -esc : esc, esc);
-          s.anchor.set(0.5, FLOOR_FY[nome] || 0.44);
-          if (kind === "cemetery") s.tint = TINTA.cem;
-          var p = proj(cx, cy);
-          s.position.set(p.x, p.y);
-          s.zIndex = tx + ty;
-          /* variação de tom por bloco, como no chunk do Canvas */
-          var h2 = util.hash(tx + 40, ty + 17);
-          if (h2 > 0.8 || h2 < 0.09) {
-            var tom = new PIXI.Graphics();
-            tom.poly([0, -25, 50, 0, 0, 25, -50, 0])
-               .fill(h2 > 0.8 ? { color: 0x080c06, alpha: 0.06 }
-                              : { color: 0xfff0c8, alpha: 0.04 });
-            tom.position.set(p.x, p.y);
-            tom.zIndex = tx + ty + 0.5;
-            chao.addChild(tom);
-            s.userData = { tom: tom };
-          }
-          chao.addChild(s);
-          tiles[chave] = s;
-        }
-        s.visible = true;
-        if (s.userData && s.userData.tom) s.userData.tom.visible = true;
+    /* ---- chão (um Graphics só: rápido no celular) ---- */
+    var ground = new PIXI.Graphics(); ground.zIndex = -1000;
+    var TILE_COLORS = [0x5d7a3c, 0x3c4048, 0x9a968c, 0x7a6248, 0x9a7648, 0xb9beb4, 0x8b8d88];
+    for (y = 0; y < MAP_H; y++) for (x = 0; x < MAP_W; x++) {
+      var t = W.tiles[idx(x, y)];
+      var v = 0.92 + ((x * 31 + y * 57) % 13) / 13 * 0.16;
+      R.diamond(ground, x, y, shade(TILE_COLORS[t], v));
+      if (t === 4) { /* tábuas */
+        var a = R.iso(x, y + 0.33), b = R.iso(x + 1, y + 0.33), c2 = R.iso(x, y + 0.66), d2 = R.iso(x + 1, y + 0.66);
+        ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1.2, color: 0x000000, alpha: 0.14 });
+        ground.moveTo(c2.x, c2.y).lineTo(d2.x, d2.y).stroke({ width: 1.2, color: 0x000000, alpha: 0.14 });
+      }
+      if (t === 2 || t === 5) {
+        var e1 = R.iso(x, y), e2 = R.iso(x + 1, y), e3 = R.iso(x + 1, y + 1), e4 = R.iso(x, y + 1);
+        ground.poly([e1.x, e1.y, e2.x, e2.y, e3.x, e3.y, e4.x, e4.y])
+          .stroke({ width: 1, color: 0x000000, alpha: 0.13 });
+      }
+      if (t === 0 && (x * 17 + y * 29) % 7 === 0) { /* tufos de grama */
+        var gp = R.iso(x + 0.5, y + 0.5);
+        ground.moveTo(gp.x - 5, gp.y).lineTo(gp.x - 2, gp.y - 8).lineTo(gp.x + 1, gp.y)
+          .lineTo(gp.x + 4, gp.y - 9).lineTo(gp.x + 7, gp.y)
+          .stroke({ width: 1.8, color: 0x47632e, alpha: 0.8 });
       }
     }
-    for (var k in tiles) {
-      if (!vistos[k]) {
-        tiles[k].visible = false;       /* culling: fora da faixa */
-        if (tiles[k].userData && tiles[k].userData.tom)
-          tiles[k].userData.tom.visible = false;
-      }
+    /* faixas das ruas */
+    for (i = 2; i < MAP_H - 2; i += 3) {
+      if (i >= 32 && i <= 39) continue;
+      var p1 = R.iso(35.85, i), p2 = R.iso(35.85, i + 1.4);
+      ground.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({ width: 4, color: 0xd8c25a, alpha: 0.75 });
+      var p3 = R.iso(i, 35.85), p4 = R.iso(i + 1.4, 35.85);
+      ground.moveTo(p3.x, p3.y).lineTo(p4.x, p4.y).stroke({ width: 4, color: 0xd8c25a, alpha: 0.75 });
     }
-    /* poda: não guardar o mapa inteiro na memória */
-    var total = Object.keys(tiles).length;
-    if (total > 1400) {
-      for (var k2 in tiles) {
-        if (!vistos[k2]) {
-          if (tiles[k2].userData && tiles[k2].userData.tom)
-            tiles[k2].userData.tom.destroy();
-          tiles[k2].destroy();
-          delete tiles[k2];
-        }
-      }
-    }
-  }
+    layer.addChild(ground);
 
-  function montarPontes() {
-    [530, 3400].forEach(function (bx) {
-      var s = sprite("pisos-ponte", 282, null, false, null);
-      if (!s) return;
-      s.anchor.set(0.5, FLOOR_FY["pisos-ponte"]);
-      var p = proj(bx, 4975);
-      s.position.set(p.x, p.y);
-      s.zIndex = 100000;
-      s.userData.wx = bx; s.userData.wy = 4975;
-      chao.addChild(s);
-      pontes.push(s);
+    /* ---- natureza e rua: árvores, arbustos, carros, postes ---- */
+    function nearHouse(x, y) {
+      return W.houses.some(function (hs) {
+        return x >= hs.x - 2 && x < hs.x + hs.w + 2 && y >= hs.y - 2 && y < hs.y + hs.h + 2;
+      });
+    }
+    var placed = 0, guard = 0;
+    while (placed < 150 && guard++ < 3000) {
+      x = 2 + ((rand() * (MAP_W - 4)) | 0); y = 2 + ((rand() * (MAP_H - 4)) | 0);
+      var edge = x < 5 || y < 5 || x > MAP_W - 6 || y > MAP_H - 6;
+      if (!edge && (W.tiles[idx(x, y)] !== 0 || nearHouse(x, y) || W.solid[idx(x, y)])) continue;
+      if (W.solid[idx(x, y)]) continue;
+      var pine = rand() < 0.45;
+      var tree = R.makeSprite(pine ? "pinheiro" : "arvore", pine ? 128 : 112);
+      var tp = R.iso(x + 0.5, y + 0.5); tree.position.set(tp.x, tp.y);
+      tree.zIndex = (x + y) * 10 + 6;
+      tree.scale.x *= (0.9 + rand() * 0.25) * (rand() < 0.5 ? 1 : -1);
+      layer.addChild(tree); setSolid(x, y); placed++;
+    }
+    for (i = 0; i < 110; i++) {
+      x = 2 + ((rand() * (MAP_W - 4)) | 0); y = 2 + ((rand() * (MAP_H - 4)) | 0);
+      if (W.tiles[idx(x, y)] !== 0 || W.solid[idx(x, y)]) continue;
+      var bush = R.makeSprite("mato", 40 + rand() * 16);
+      var bp = R.iso(x + 0.5, y + 0.5); bush.position.set(bp.x, bp.y);
+      bush.zIndex = (x + y) * 10 + 2; bush.alpha = 0.95;
+      layer.addChild(bush);
+    }
+    var carSpots = [[35, 12], [36, 24], [35, 48], [36, 60], [12, 35], [24, 36], [48, 35], [60, 36], [35, 40]];
+    carSpots.forEach(function (s, ci) {
+      var car = R.makeSprite("carro", 118);
+      var cp = R.iso(s[0] + 0.5, s[1] + 0.5); car.position.set(cp.x, cp.y);
+      car.zIndex = (s[0] + s[1]) * 10 + 6;
+      if (ci % 2) car.scale.x *= -1;
+      car.tint = [0xffffff, 0xc9d4e0, 0xe0c9b8, 0xb8c9b0][ci % 4];
+      layer.addChild(car);
+      setSolid(s[0], s[1]); setSolid(s[0] + 1, s[1]); setSolid(s[0], s[1] + 1); setSolid(s[0] + 1, s[1] + 1);
     });
-  }
-
-  /* ---------- vistas de objetos estáticos ---------- */
-
-  function novaVista(x, y) {
-    var c = new PIXI.Container();
-    c.sortableChildren = true;
-    var p = proj(x, y);
-    c.position.set(p.x, p.y);
-    objetos.addChild(c);
-    return { c: c, spr: null, sombra: null, extra: null, rotulo: null };
-  }
-  function porSprite(v, nome, largura, altura, flip, tinta, baseY) {
-    v.spr = sprite(nome, largura, altura, flip, tinta);
-    if (v.spr) {
-      v.spr.position.y = baseY || 0;
-      v.spr.zIndex = 1;
-      v.c.addChild(v.spr);
+    for (i = 6; i < MAP_H - 4; i += 9) {
+      [[33, i], [38, i + 4], [i, 33], [i + 4, 38]].forEach(function (s) {
+        if (s[0] < 2 || s[1] < 2 || s[0] > MAP_W - 3 || s[1] > MAP_H - 3) return;
+        var lamp = R.makeSprite("poste", 96);
+        var lp = R.iso(s[0] + 0.5, s[1] + 0.5); lamp.position.set(lp.x, lp.y);
+        lamp.zIndex = (s[0] + s[1]) * 10 + 6;
+        layer.addChild(lamp); setSolid(s[0], s[1]);
+        W.lamps.push({ x: s[0] + 0.5, y: s[1] + 0.5 });
+      });
     }
-    return v.spr;
-  }
-  function porSombraElipse(v, rx, ry, alpha, dy) {
-    v.sombra = sombraElipse(rx, ry, alpha);
-    v.sombra.position.y = dy || 0;
-    v.c.addChild(v.sombra);
-    return v.sombra;
-  }
-  function porSombraChao(v) {
-    v.sombra = new PIXI.Graphics();
-    v.sombra.zIndex = -2;
-    v.c.addChild(v.sombra);
-    return v.sombra;
+    /* destaque do objeto interagível */
+    var hl = new PIXI.Graphics();
+    hl.ellipse(0, 0, 40, 17).stroke({ width: 3, color: 0xffd98f, alpha: 0.95 });
+    hl.zIndex = 80000; hl.visible = false;
+    layer.addChild(hl); W.highlight = hl;
+    /* só desenha o que está na tela: essencial p/ 60 FPS no celular */
+    layer.children.forEach(function (c) { if (c !== ground && c !== hl) c.cullable = true; });
+    return W;
   }
 
-  function construirEstatico(o) {
-    var hash = util.hash, v;
-    switch (o.kind) {
-      case "canopy": case "canopyPost":
-        return null;                    /* já estão no sprite do posto */
-      case "fencePost":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-cerca-ferro", 64, null, hash(o.x, o.y) > 0.5, null, 4);
-        break;
-      case "woodFence":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-barricada", 82, null, hash(o.x, o.y) > 0.5, null, 4);
-        break;
-      case "gateHalf":
-        v = novaVista(o.x, o.y);
-        porSprite(v, o.spr, 84, null, false, null, 5);
-        break;
-      case "decor": {
-        v = novaVista(o.x, o.y);
-        var dw = o.spr === "objetos-tambor" ? 36 : o.w * 0.74;
-        porSombraElipse(v, dw * 0.42, 9, 0.3, 2);
-        porSprite(v, o.spr, dw, null, hash(o.x, o.y) > 0.5, null, 4);
-        break;
-      }
-      case "gateSign": {
-        v = novaVista(o.x, o.y);
-        var g1 = new PIXI.Graphics();
-        g1.rect(-52, -86, 7, 86).fill(0x2a2d36);
-        g1.rect(45, -86, 7, 86).fill(0x2a2d36);
-        g1.roundRect(-66, -112, 132, 34, 5).fill(0x3a3f4d)
-          .stroke({ color: 0x8a93a8, width: 2 });
-        g1.zIndex = 1;
-        v.c.addChild(g1);
-        v.rotulo = texto(o.txt, 15, 0xe8e2cc, "700");
-        v.rotulo.position.set(0, -94);
-        v.rotulo.zIndex = 2;
-        v.c.addChild(v.rotulo);
-        break;
-      }
-      case "sign": {
-        v = novaVista(o.x, o.y);
-        var sw = Math.max(92, o.txt.length * 10);
-        var g2 = new PIXI.Graphics();
-        g2.rect(-2, -68, 4, 68).fill(0x4a4e58);
-        g2.roundRect(-sw / 2, -100, sw, 32, 4).fill(0x2e5a44)
-          .stroke({ color: 0xcfe3d2, width: 1.6 });
-        g2.zIndex = 1;
-        v.c.addChild(g2);
-        v.rotulo = texto(o.txt, 12.5, 0xeef4ea, "700");
-        v.rotulo.position.set(0, -83);
-        v.rotulo.zIndex = 2;
-        v.c.addChild(v.rotulo);
-        break;
-      }
-      case "tomb": case "tombTall": case "cross": {
-        v = novaVista(o.x, o.y);
-        var tw = (o.kind === "tombTall" ? 76 : o.kind === "cross" ? 66 : 70) *
-                 (0.92 + (o.seed || 0.5) * 0.16);
-        porSombraElipse(v, tw * 0.42, 7, 0.28, 2);
-        var lap = porSprite(v, "objetos-lapides", tw, null,
-                            (o.seed || 0) > 0.5, null, 4);
-        if (lap) lap.rotation = o.tilt || 0;
-        break;
-      }
-      case "tree": case "deadTree": {
-        v = novaVista(o.x, o.y);
-        var s2 = 0.82 + ((o.s || 1) - 0.9) * 0.55;
-        v.s2 = s2;
-        porSombraElipse(v, 40 * s2, 11 * s2, 0.3, 0);
-        var tname = o.kind === "deadTree" ? "objetos-arvore"
-                  : (o.seed < 0.38 ? "objetos-pinheiro" : "objetos-arvore");
-        var th = (o.kind === "deadTree" ? 188 : (o.seed < 0.38 ? 248 : 208)) * s2;
-        v.alturaBase = th;
-        porSprite(v, tname, null, th, o.seed > 0.5,
-                  o.kind === "deadTree" ? TINTA.gray : null, 4);
-        break;
-      }
-      case "bush":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-mato", 58, null, (o.seed || 0) > 0.5, null, 3);
-        break;
-      case "tallGrass":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-mato", 84, null, o.seed > 0.5, null, 3);
-        break;
-      case "rock": {
-        v = novaVista(o.x, o.y);
-        var g3 = new PIXI.Graphics();
-        g3.poly([-16, 0, -9, -13, 5, -17, 16, -6, 14, 0]).fill(0x767a76);
-        g3.rect(-8, -14, 10, 4).fill({ color: 0xffffff, alpha: 0.18 });
-        g3.zIndex = 1;
-        v.c.addChild(g3);
-        break;
-      }
-      case "lamp":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-poste", null, 168, hash(o.x, o.y) > 0.5, null, 3);
-        break;
-      case "car": {
-        v = novaVista(o.x, o.y);
-        porSombraElipse(v, 98, 18, 0.3, 0);
-        var cvar = [null, "hue1", "hue2", "gray"][Math.floor(hash(o.x, o.y) * 4)];
-        porSprite(v, "objetos-carro", 228, null, (o.flip || 1) === 1,
-                  cvar ? TINTA[cvar] : null, 6);
-        break;
-      }
-      case "pump":
-        v = novaVista(o.x, o.y);
-        porSombraChao(v);
-        porSprite(v, "objetos-bomba-combustivel", null, 82, false, null, 4);
-        break;
-      case "hay":
-        v = novaVista(o.x, o.y);
-        porSombraChao(v);
-        porSprite(v, "objetos-mato", 90, null, hash(o.x, o.y) > 0.5, TINTA.hay, 4);
-        break;
-      case "chapel": {
-        var cc = proj(o.x, o.y), cb = proj(o.x + 85, o.y + 75);
-        v = novaVista(o.x, o.y);
-        v.c.position.set(cc.x, cb.y + 5);
-        porSombraChao(v);
-        porSprite(v, "predios-capela", 248, null, false, null, 0);
-        break;
-      }
-      case "building": {
-        var bx = o.x - o.w / 2, by = o.y - o.h;
-        var bcx = proj(o.x, by + o.h / 2), bbc = proj(bx + o.w, by + o.h);
-        v = novaVista(o.x, o.y);
-        v.c.position.set(bcx.x, bbc.y + 5);
-        porSombraChao(v);
-        var bw = (o.w + o.h) / 2 * 1.12;
-        v.largura = bw;
-        if (o.label === "terraco") {
-          porSprite(v, "predios-predio-terraco", bw, null, false, null, 0);
-          v.extra = new PIXI.Graphics();
-          var asp = tex["predios-predio-terraco"]
-            ? tex["predios-predio-terraco"].height / tex["predios-predio-terraco"].width : 1;
-          v.extra.circle(0, -bw * asp - 6, 4).fill(0xff5040);
-          v.extra.zIndex = 2;
-          v.c.addChild(v.extra);
-        } else {
-          var bspr = hash(o.x, o.y) < 0.5 ? "predios-casa" : "predios-cabana";
-          porSprite(v, bspr, bw, null, false,
-                    hash(o.y, o.x) < 0.4 ? TINTA.hue1 : null, 0);
-        }
-        break;
-      }
-      case "enterable": {
-        var b = o.b, rx = b.x, ry = b.y, rw = b.w, rh = b.h;
-        if (b.label === "posto") { rx = 2980; ry = 700; rw = 740; rh = 520; }
-        var center = proj(rx + rw / 2, ry + rh / 2), bc2 = proj(rx + rw, ry + rh);
-        v = novaVista(o.x, o.y);
-        v.c.position.set(center.x, bc2.y + 5);
-        porSombraChao(v);
-        var width = (rw + rh) / 2 * (b.label === "posto" ? 1.04 : 1.12);
-        v.largura = width;
-        porSprite(v, b.spr, width, null, false,
-                  b.variant ? TINTA[b.variant] : null, 0);
-        if (b.sign) {
-          var t = tex[b.spr];
-          var sh = width * (t ? t.height / t.width : 1);
-          var sw2 = Math.max(140, b.sign.length * 12.5);
-          v.extra = new PIXI.Container();
-          var placa = new PIXI.Graphics();
-          placa.roundRect(-sw2 / 2, -17, sw2, 34, 5)
-            .fill({ color: 0x26303c, alpha: 0.92 })
-            .stroke({ color: 0xffd98f, alpha: 0.65, width: 1.6 });
-          v.extra.addChild(placa);
-          var rot = texto(b.sign, 17, 0xffd98f, "700");
-          v.extra.addChild(rot);
-          v.extra.position.set(0, -sh * 0.8);
-          v.extra.zIndex = 2;
-          v.c.addChild(v.extra);
-        }
-        break;
-      }
-      case "porchPost": {
-        v = novaVista(o.x, o.y);
-        var g4 = new PIXI.Graphics();
-        g4.rect(-5, -104, 10, 104).fill(0x5d4630);
-        g4.rect(-5, -104, 4, 104).fill(0x6b5238);
-        g4.zIndex = 1;
-        v.c.addChild(g4);
-        break;
-      }
-      case "rocker": {
-        v = novaVista(o.x, o.y);
-        var g5 = new PIXI.Graphics();
-        g5.moveTo(-18, 0).quadraticCurveTo(0, 7, 18, 0)
-          .stroke({ color: 0x4e3926, width: 4 });
-        g5.rect(-16, -24, 32, 7).fill(0x5d4630);
-        g5.rect(10, -52, 7, 30).fill(0x5d4630);
-        g5.rect(-16, -24, 6, 22).fill(0x5d4630);
-        g5.zIndex = 1;
-        v.c.addChild(g5);
-        break;
-      }
-      case "fireBarrel":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-tambor", null, 54, false, null, 3);
-        v.extra = chama();
-        v.c.addChild(v.extra);
-        break;
-      case "sofa": case "table": case "counter": case "bed": case "shelf": {
-        v = novaVista(o.x, o.y);
-        porSombraChao(v);
-        var g6 = new PIXI.Graphics();
-        g6.zIndex = 1;
-        v.c.addChild(g6);
-        v.extra = g6;
-        break;
-      }
-      case "workbenchStatic":
-        v = novaVista(o.x, o.y);
-        porSprite(v, "objetos-bancada", 106, null, false, null, 5);
-        break;
-      default:
-        return null;
+  /* móveis de uma casa conforme o tema */
+  function furnish(W, house, rand, setSolid) {
+    var R = EM.Render, layer = R.R.world;
+    var x0 = house.x + 1, y0 = house.y + 1, x1 = house.x + house.w - 2, y1 = house.y + house.h - 2;
+    function solidRect(fx, fy, fw, fd) {
+      for (var yy = fy; yy < fy + Math.ceil(fd); yy++)
+        for (var xx = fx; xx < fx + Math.ceil(fw); xx++) setSolid(xx, yy);
     }
-    v.c.zIndex = (o.x + o.y + (o.dOff || 0)) * 10 + 2;
-    return v;
-  }
-
-  /* móveis: caixas iso redesenhadas (sombra do sol anda devagar) */
-  function desenharMovel(v, o, sv, sombras) {
-    var g = v.extra;
-    g.clear();
-    if (o.kind === "sofa") {
-      desenharSombraChao(v.sombra, o.x - 55, o.y - 26, 110, 52, 30, proj(o.x, o.y), sv, sombras);
-      caixaIso(g, o.x - 55, o.y - 26, 110, 52, 30, 0x5a4a63, 0x4c3e55, 0x665672, o.x, o.y);
-      caixaIso(g, o.x - 55, o.y - 26, 110, 16, 52, 0x665672, 0x574a63, 0x71607c, o.x, o.y);
-    } else if (o.kind === "table") {
-      desenharSombraChao(v.sombra, o.x - 42, o.y - 28, 84, 56, 26, proj(o.x, o.y), sv, sombras);
-      caixaIso(g, o.x - 42, o.y - 28, 84, 56, 26, 0x6b4e33, 0x5d432c, 0x7a5a3c, o.x, o.y);
-      g.rect(-8, -40, 16, 5).fill(0xe8e0c8);
-    } else if (o.kind === "counter") {
-      desenharSombraChao(v.sombra, o.x - 70, o.y - 27, 140, 54, 38, proj(o.x, o.y), sv, sombras);
-      caixaIso(g, o.x - 70, o.y - 27, 140, 54, 38, 0x7d8489, 0x6b7278, 0x98a0a6, o.x, o.y);
-    } else if (o.kind === "bed") {
-      desenharSombraChao(v.sombra, o.x - 53, o.y - 38, 106, 76, 24, proj(o.x, o.y), sv, sombras);
-      caixaIso(g, o.x - 53, o.y - 38, 106, 76, 24, 0x5d6a7d, 0x4e5a6b, 0x7d8aa0, o.x, o.y);
-      caixaIso(g, o.x - 53, o.y - 38, 34, 76, 36, 0xe3dcc8, 0xcfc6ae, 0xefe8d4, o.x, o.y);
-    } else if (o.kind === "shelf") {
-      desenharSombraChao(v.sombra, o.x - 40, o.y - 20, 80, 40, 86, proj(o.x, o.y), sv, sombras);
-      caixaIso(g, o.x - 40, o.y - 20, 80, 40, 86, 0x5d4630, 0x4e3a28, 0x6b5238, o.x, o.y);
-      g.rect(-26, -78, 9, 20).fill(0xa03c30);
-      g.rect(-14, -74, 9, 16).fill(0x2e5a44);
-      g.rect(2, -80, 9, 22).fill(0xc8a44a);
+    function addFurniture(fx, fy, fw, fd, height, colors, detail) {
+      var cont = new PIXI.Container();
+      cont.addChild(R.box(fw, fd, height, colors));
+      if (detail) detail(cont);
+      var p = R.iso(fx, fy); cont.position.set(p.x, p.y);
+      cont.zIndex = (fx + fw + fy + fd) * 10 + 3;
+      layer.addChild(cont); solidRect(fx, fy, fw, fd);
+      return cont;
+    }
+    function addContainer(fx, fy, fw, fd, height, colors, tipo, nome, detail) {
+      var cont = addFurniture(fx, fy, fw, fd, height, colors, detail);
+      W.containers.push({
+        id: W.containers.length, x: fx + fw / 2, y: fy + fd / 2, tipo: tipo, nome: nome,
+        house: house, searched: false, gfx: cont
+      });
+      return cont;
+    }
+    var madeira = { top: 0x9a7648, south: 0x7d5c36, east: 0x644628 };
+    var madeiraEsc = { top: 0x77562f, south: 0x5f4426, east: 0x4c3519 };
+    var branco = { top: 0xf2f0e8, south: 0xdcd9cc, east: 0xc2bfb0 };
+    var rightX = house.partX + 1;
+    function prateleiras(h) {
+      return function (cont) {
+        var g = new PIXI.Graphics();
+        for (var s = 1; s <= 3; s++) {
+          var yy = -h + s * (h / 3.4);
+          g.moveTo(-44, yy + 22).lineTo(0, yy + 44).stroke({ width: 2.4, color: 0x000000, alpha: 0.28 });
+        }
+        cont.addChild(g);
+      };
+    }
+    if (house.tema === "mercado") {
+      addContainer(x0, y0, 3, 1, 52, madeira, "prateleira", "Prateleira de alimentos", prateleiras(52));
+      addContainer(rightX, y0, 2, 1, 52, madeira, "prateleira", "Prateleira de bebidas", prateleiras(52));
+      addContainer(x1, y0 + 1, 1, 2, 64, branco, "geladeira", "Geladeira do mercado");
+      addContainer(x0 + 1, y1 - 1, 2, 1, 40, madeiraEsc, "caixa", "Caixas de estoque");
+      addFurniture(rightX, y1 - 1, 2, 1, 34, madeiraEsc);
+    } else if (house.tema === "clinica") {
+      addContainer(x0, y0, 2, 1, 58, branco, "armario", "Armário de remédios", prateleiras(58));
+      addContainer(x0 + 3, y0, 1, 1, 60, branco, "geladeira", "Geladeira da clínica");
+      addFurniture(rightX + 1, y0, 1, 2, 22, { top: 0xe8ecec, south: 0xc9d2d2, east: 0xaebaba });
+      W.beds.push({ x: rightX + 1.5, y: y0 + 1, house: house });
+      addContainer(x0 + 1, y1 - 1, 2, 1, 44, madeira, "armario", "Armário de curativos");
+      addFurniture(rightX, y1 - 1, 2, 1, 30, madeira);
+    } else if (house.tema === "oficina") {
+      addContainer(x0, y0, 2, 1, 46, madeiraEsc, "caixa", "Caixa de ferramentas");
+      addContainer(rightX, y0, 2, 1, 52, { top: 0x8c4a3a, south: 0x74402f, east: 0x5c3224 }, "armario", "Armário da oficina", prateleiras(52));
+      addContainer(x1, y0, 1, 1, 40, madeira, "caixa", "Caixote de peças");
+      addFurniture(x0, y1 - 1, 3, 1, 34, madeiraEsc);
+      var tambor = R.makeSprite("tambor", 58);
+      var tp = R.iso(x1 + 0.5, y1 - 0.5); tambor.position.set(tp.x, tp.y);
+      tambor.zIndex = (x1 + y1) * 10 + 3; layer.addChild(tambor); setSolid(x1, y1 - 1);
+    } else if (house.tema === "policia") {
+      addContainer(x0, y0, 2, 1, 58, { top: 0x5a6a72, south: 0x49575f, east: 0x39454c }, "armario", "Armário de armas", prateleiras(58));
+      addContainer(x0 + 2, y0, 1, 1, 60, branco, "geladeira", "Geladeira do posto");
+      addFurniture(x0, y1 - 1, 2, 1, 32, madeira);
+      addContainer(x1, y0, 1, 2, 56, madeiraEsc, "armario", "Arquivo de documentos");
+      addFurniture(rightX, y1 - 1, 2, 1, 30, { top: 0x6a7d5e, south: 0x57684d, east: 0x45523d });
+    } else {
+      var cama = addFurniture(x0, y0, 1, 2, 22, { top: 0x7d8aa8, south: 0x66738f, east: 0x525e76 }, function (cont) {
+        var pillow = R.box(0.84, 0.5, 9, { top: 0xf4f1e6, south: 0xddd8c8, east: 0xc6c1ae });
+        var pp = R.iso(0.08, 0.08); pillow.position.set(pp.x, pp.y - 22); cont.addChild(pillow);
+        var blanket = R.box(0.94, 1.15, 7, { top: 0xa84a3c, south: 0x8c3d30, east: 0x703025 });
+        var bp = R.iso(0.03, 0.8); blanket.position.set(bp.x, bp.y - 22); cont.addChild(blanket);
+      });
+      W.beds.push({ x: x0 + 0.5, y: y0 + 1, house: house, gfx: cama });
+      addContainer(x0 + 1, y0, 2, 1, 62, madeiraEsc, "guardaroupa", "Guarda-roupa");
+      var rightW = x1 - rightX + 1;
+      addContainer(rightX, y0, rightW >= 3 ? 2 : 1, 1, 44, madeira, "armario", "Armário da cozinha");
+      addContainer(x1, y0, 1, 1, 64, branco, "geladeira", "Geladeira");
+      addFurniture(rightX, y1 - 1, rightW >= 3 ? 2 : 1, 1, 30, { top: 0x8a6a52, south: 0x71563f, east: 0x5a4430 });
+      addFurniture(x0, y1 - 1, 2, 1, 28, madeira);
+      if (rand() < 0.7) addContainer(x0 + 2, y1 - 1, 1, 1, 38, madeira, "caixa", "Caixa de papelão");
+      addFurniture(x1, y1 - 1, 1, 1, 40, { top: 0x33383e, south: 0x272b30, east: 0x1d2024 }, function (cont) {
+        var scr = new PIXI.Graphics();
+        scr.poly([-32, -8, -8, 4, -8, 20, -32, 8]).fill({ color: 0x4a5a62, alpha: 0.95 });
+        cont.addChild(scr);
+      });
     }
   }
 
-  function atualizarEstatico(v, o, d, now, dt, sv) {
-    var fade = util.fadeAlpha, atras = util.playerBehind;
-    switch (o.kind) {
-      case "tree": case "deadTree": {
-        if (o.chops >= 3) { v.c.visible = false; return; }
-        var gust = util.windGust(now), wph = now * 0.9 + o.seed * 9;
-        var sway = Math.sin(wph) * 0.016 * gust + 0.008 * gust;
-        var th = v.alturaBase * (1 - o.chops * 0.2);
-        if (v.spr) {
-          redimensionar(v.spr, null, th, o.seed > 0.5);
-          v.spr.rotation = sway + o.chops * 0.07;
-          v.spr.skew.x = -Math.sin(wph - 0.85) * 0.028 * gust;
-          v.spr.alpha = fade(o, atras(o, 80 * v.s2, th), 0.42);
-        }
-        var p = proj(o.x, o.y);
-        v.c.position.x = p.x + (o.shakeT > 0 ? Math.sin(now * 46) * 3 : 0);
-        if (v.sombra) {
-          v.sombra.position.set(sv.x * 44 * v.s2, sv.y * 22 * v.s2);
-          v.sombra.alpha = sv.alpha;
-        }
-        break;
+  /* loot por tipo de móvel; tema da casa muda as chances */
+  function rollLoot(container) {
+    var out = [], tema = container.house.tema, tipo = container.tipo;
+    function add(item, q) { if (q > 0) out.push({ item: item, q: q }); }
+    function chance(p) { return Math.random() < p; }
+    if (tipo === "geladeira") {
+      add("comida", 1 + (Math.random() * 3 | 0));
+      if (chance(0.8)) add("agua", 1 + (Math.random() * 2 | 0));
+      if (tema === "clinica" && chance(0.6)) add("kit", 1);
+    } else if (tipo === "prateleira") {
+      add("comida", 2 + (Math.random() * 3 | 0));
+      if (chance(0.7)) add("agua", 1 + (Math.random() * 2 | 0));
+      if (chance(0.35)) add("bandagem", 1);
+    } else if (tipo === "guardaroupa") {
+      if (chance(0.65)) add("bandagem", 1 + (Math.random() * 2 | 0));
+      if (chance(0.3)) add("comida", 1);
+      if (chance(0.18)) out.push({ arma: "pistola" });
+    } else if (tipo === "caixa") {
+      if (tema === "oficina") {
+        if (chance(0.75)) out.push({ arma: "machado" });
+        if (chance(0.6)) add("municao", 6);
       }
-      case "bush": {
-        var bph = now * 1.35 + (o.seed || 0.5) * 11, bg = util.windGust(now);
-        if (v.spr) {
-          v.spr.rotation = Math.sin(bph) * 0.022 * bg;
-          v.spr.skew.x = -Math.sin(bph - 0.7) * 0.045 * bg;
-          v.spr.scale.y = v.spr.userData.esc * (1 + Math.sin(bph * 1.7) * 0.014 * bg);
-        }
-        break;
-      }
-      case "tallGrass": {
-        var gph = now * 1.7 + o.seed * 12, gg = util.windGust(now);
-        var wave = Math.sin(now * 2.1 - (o.x + o.y) * 0.004 + o.seed * 5);
-        if (v.spr) {
-          v.spr.rotation = Math.sin(gph) * 0.03 * gg + wave * 0.018 * gg;
-          v.spr.skew.x = -(Math.sin(gph - 0.8) * 0.07 + wave * 0.05) * gg;
-          v.spr.scale.y = v.spr.userData.esc * (1 - Math.abs(wave) * 0.02 * gg);
-        }
-        break;
-      }
-      case "lamp":
-        if (v.spr) v.spr.alpha = fade(o, atras(o, 34, 182), 0.4);
-        break;
-      case "gateSign":
-        v.c.alpha = fade(o, atras(o, 76, 130), 0.4);
-        break;
-      case "sign":
-        v.c.alpha = fade(o, atras(o, 58, 118), 0.4);
-        break;
-      case "car":
-        if (v.sombra) {
-          v.sombra.position.set(sv.x * 36, sv.y * 16);
-          v.sombra.alpha = sv.alpha;
-        }
-        break;
-      case "pump":
-        desenharSombraChao(v.sombra, o.x - 20, o.y - 16, 40, 32, 52,
-                           proj(o.x, o.y), sv, d.sombras);
-        break;
-      case "hay":
-        desenharSombraChao(v.sombra, o.x - 38, o.y - 28, 76, 56, 44,
-                           proj(o.x, o.y), sv, d.sombras);
-        break;
-      case "chapel": {
-        desenharSombraChao(v.sombra, o.x - 85, o.y - 75, 170, 150, 120,
-                           v.c.position, sv, d.sombras);
-        if (v.spr) v.spr.alpha = fade(o, atras(o, 120, 240), 0.45);
-        break;
-      }
-      case "building": {
-        var bx = o.x - o.w / 2, by = o.y - o.h;
-        desenharSombraChao(v.sombra, bx, by, o.w, o.h, o.H,
-                           v.c.position, sv, d.sombras);
-        var bAlpha = fade(o, atras(o, (o.w + o.h) / 4 + 30, o.H + 230), 0.45);
-        if (v.spr) v.spr.alpha = bAlpha;
-        if (v.extra) v.extra.visible = Math.sin(now * 2.4) > 0.4;
-        break;
-      }
-      case "enterable": {
-        var b = o.b, rx = b.x, ry = b.y, rw = b.w, rh = b.h;
-        if (b.label === "posto") { rx = 2980; ry = 700; rw = 740; rh = 520; }
-        desenharSombraChao(v.sombra, b.x, b.y, b.w, b.h, b.H,
-                           v.c.position, sv, d.sombras);
-        var alvo = 1;
-        if (util.playerInside(b)) alvo = 0.13;
-        else if (d.player && d.player.x > rx - 80 && d.player.x < rx + rw + 80 &&
-                 d.player.y > ry - 210 && d.player.y < ry + rh + 6) alvo = 0.5;
-        if (b._a === undefined) b._a = alvo;
-        b._a += (alvo - b._a) * (1 - Math.exp(-dt * 10.5));
-        if (v.spr) v.spr.alpha = b._a;
-        if (v.extra) v.extra.visible = b._a > 0.6;
-        break;
-      }
-      case "fireBarrel":
-        if (v.extra) desenharChama(v.extra, 0, -54, 1, now);
-        break;
-      case "sofa": case "table": case "counter": case "bed":
-        desenharMovel(v, o, sv, d.sombras);
-        break;
-      case "shelf":
-        desenharMovel(v, o, sv, d.sombras);
-        v.c.alpha = fade(o, atras(o, 52, 110), 0.45);
-        break;
-    }
-  }
-
-  /* ---------- objetos dinâmicos do mundo ---------- */
-
-  function construirDinamico(tipo, o, d) {
-    var hash = util.hash, v = novaVista(o.x, o.y);
-    if (tipo === "crate") {
-      porSombraElipse(v, 34, 9, 0.32, 2);
-      v.brilho = new PIXI.Sprite(brilhoRadial());
-      v.brilho.anchor.set(0.5, 0.5);
-      v.brilho.width = v.brilho.height = 116;
-      v.brilho.position.y = -24;
-      v.brilho.blendMode = "add";
-      v.brilho.zIndex = 0;
-      v.c.addChild(v.brilho);
-      porSprite(v, "objetos-caixa", 60, null, hash(o.x, o.y) > 0.5, null, 5);
-      v.anel = new PIXI.Graphics();
-      v.anel.ellipse(0, 3, 36, 10)
-        .stroke({ color: corHex(d.rarity[o.rarity] || "#c8b98f"), width: 2.2 });
-      v.anel.zIndex = 2;
-      v.c.addChild(v.anel);
-      v.icone = sprite(d.crateSpr[o.type] || "itens-comida", null, 32, false, null);
-      if (v.icone) { v.icone.zIndex = 3; v.c.addChild(v.icone); }
-    } else if (tipo === "node") {
-      porSombraElipse(v, 40, 10, 0.3, 2);
-      var spr = o.kind === "wood" ? "itens-madeira" : "itens-metal";
-      porSprite(v, spr, 84, null, hash(o.x, o.y) > 0.5, null, 5);
-      v.icone = sprite(spr, null, 28, false, null);
-      if (v.icone) { v.icone.zIndex = 3; v.c.addChild(v.icone); }
-    } else if (tipo === "barrel") {
-      porSombraElipse(v, 24, 7, 0.32, 2);
-      porSprite(v, "objetos-tambor", null, 56, false, null, 4);
-      v.rotulo = texto("!", 15, 0xf2d492, "800");
-      v.rotulo.position.set(0, -30);
-      v.rotulo.zIndex = 2;
-      v.c.addChild(v.rotulo);
-    } else if (tipo === "trap") {
-      porSombraElipse(v, 38, 11, 0.3, 0);
-      porSprite(v, "itens-armadilha", 82, null, false, null, 6);
-    } else if (tipo === "structure") {
-      porSombraElipse(v, 44, 11, 0.3, 3);
-      var def = d.buildDefs[o.kind];
-      if (o.kind === "campfire") {
-        porSprite(v, "objetos-fogueira", 96, null, false, null, 6);
-        v.extra = chama();
-        v.c.addChild(v.extra);
-      } else if (o.kind === "chest") {
-        porSprite(v, "objetos-bau", 92, null, !!o.rot, null, 5);
-      } else if (o.kind === "workbench") {
-        porSprite(v, "objetos-bancada", 106, null, !!o.rot, null, 5);
-      } else if (o.kind === "gate") {
-        porSprite(v, def.spr, 140, null, !!o.rot, null, 5);
-        v.abertoEsq = sprite("objetos-portao-esquerda", 76, null, false, null);
-        v.abertoDir = sprite("objetos-portao-direita", 76, null, false, null);
-        [v.abertoEsq, v.abertoDir].forEach(function (s, i) {
-          if (!s) return;
-          s.position.set(i === 0 ? -34 : 34, 5);
-          s.zIndex = 1;
-          v.c.addChild(s);
-        });
-        v.rotulo = texto("PORTÃO", 13, 0xffb454, "800");
-        v.rotulo.position.set(0, -118);
-        v.rotulo.zIndex = 3;
-        v.c.addChild(v.rotulo);
+      if (chance(0.55)) add("comida", 1 + (Math.random() * 2 | 0));
+      if (chance(0.4)) add("agua", 1);
+      if (chance(0.3)) add("bandagem", 1);
+    } else { /* armário */
+      if (tema === "clinica") {
+        add("bandagem", 1 + (Math.random() * 2 | 0));
+        if (chance(0.65)) add("kit", 1);
+      } else if (tema === "policia") {
+        out.push({ arma: "pistola" });
+        add("municao", 8 + (Math.random() * 8 | 0));
+        if (chance(0.5)) add("bandagem", 1);
+      } else if (tema === "oficina") {
+        if (chance(0.6)) add("municao", 6);
+        if (chance(0.5)) add("bandagem", 1);
       } else {
-        var sw = { wall: 150, fence: 118, barricade: 140 }[o.kind] || 132;
-        porSprite(v, def.spr, sw, null, !!o.rot, null, 5);
-      }
-      v.dano = new PIXI.Graphics();
-      v.dano.ellipse(0, -42, 48, 38).fill({ color: 0xff5032, alpha: 1 });
-      v.dano.zIndex = 2;
-      v.dano.visible = false;
-      v.c.addChild(v.dano);
-      v.hp = new PIXI.Graphics();
-      v.hp.zIndex = 4;
-      v.c.addChild(v.hp);
-    } else if (tipo === "moto") {
-      porSombraElipse(v, 47, 10, 0.3, 0);
-      porSprite(v, "objetos-moto", 124, null, false, null, 6);
-      v.rotulo = texto("⛽ sem combustível", 15, 0xffb454, "700");
-      v.rotulo.zIndex = 3;
-      v.c.addChild(v.rotulo);
-    } else if (tipo === "car") {
-      porSombraElipse(v, 98, 18, 0.3, 0);
-      porSprite(v, "objetos-carro", 228, null, false, null, 8);
-      v.rotulo = texto("", 14.5, 0xffd98f, "800");
-      v.rotulo.zIndex = 3;
-      v.c.addChild(v.rotulo);
-    }
-    return v;
-  }
-
-  function atualizarDinamico(tipo, v, o, d, now, sv) {
-    var p = proj(o.x, o.y);
-    v.c.position.set(p.x, p.y);
-    if (tipo === "crate") {
-      v.c.zIndex = (o.x + o.y + 8) * 10 + 2;
-      if (v.spr) {
-        v.spr.tint = o.opened ? TINTA.dark : 0xffffff;
-        v.spr.alpha = o.opened ? 0.9 : 1;
-      }
-      var rara = !o.opened && o.rarity !== "comum";
-      v.brilho.visible = rara;
-      if (rara) {
-        v.brilho.tint = o.rarity === "epico" ? 0xc86ae0 : 0x4fa3e0;
-        v.brilho.alpha = 0.34 + 0.18 * Math.sin(now * 4 + o.x);
-      }
-      v.anel.visible = !o.opened;
-      if (v.icone) {
-        v.icone.visible = !o.opened;
-        v.icone.position.y = -58 + Math.sin(now * 3 + o.x) * 3.5;
-      }
-    } else if (tipo === "node") {
-      v.c.zIndex = (o.x + o.y + 8) * 10 + 2;
-      if (v.icone) v.icone.position.y = -64 + Math.sin(now * 3 + o.x) * 3;
-    } else if (tipo === "barrel") {
-      v.c.zIndex = (o.x + o.y + 8) * 10 + 2;
-    } else if (tipo === "trap") {
-      v.c.zIndex = (o.x + o.y - 6) * 10 + 0;
-    } else if (tipo === "structure") {
-      var def = d.buildDefs[o.kind];
-      var soff = (o.kind === "campfire" || o.kind === "chest" ||
-                  o.kind === "workbench") ? 12 : (o.rot ? def.w / 4 : def.h / 4);
-      v.c.zIndex = (o.x + o.y + soff) * 10 + 2;
-      if (o.kind === "wall" || o.kind === "gate" || o.kind === "fence" ||
-          o.kind === "barricade")
-        v.c.alpha = util.fadeAlpha(o, util.playerBehind(o, 84, 140), 0.45);
-      else v.c.alpha = 1;
-      if (o.kind === "campfire" && v.extra)
-        desenharChama(v.extra, 0, -30, 0.8, now);
-      if (o.kind === "gate") {
-        var aberto = !!(o.solidRef && o.solidRef.open);
-        if (v.spr) v.spr.visible = !aberto;
-        if (v.abertoEsq) v.abertoEsq.visible = aberto;
-        if (v.abertoDir) v.abertoDir.visible = aberto;
-        if (v.rotulo) {
-          var rot = aberto ? "ABERTO" : "PORTÃO";
-          if (v.rotulo.text !== rot) {
-            v.rotulo.text = rot;
-            v.rotulo.style.fill = aberto ? 0x93c25e : 0xffb454;
-          }
-        }
-      }
-      v.dano.visible = o.hurtT > 0;
-      if (v.dano.visible) v.dano.alpha = clamp(o.hurtT * 1.4, 0, 1);
-      v.hp.clear();
-      if (o.hp < o.maxHp) {
-        v.hp.rect(-30, -108, 60, 6).fill({ color: 0x000000, alpha: 0.55 });
-        v.hp.rect(-29, -107, 58 * clamp(o.hp / o.maxHp, 0, 1), 4).fill(0x93c25e);
-      }
-    } else if (tipo === "moto" || tipo === "car") {
-      v.c.zIndex = (o.x + o.y + (tipo === "car" ? 10 : 8)) * 10 + 3;
-      var sd = util.screenDirFromWorld(Math.cos(o.face), Math.sin(o.face));
-      if (v.sombra) {
-        v.sombra.position.set(sv.x * (tipo === "car" ? 44 : 30),
-                              sv.y * (tipo === "car" ? 18 : 14));
-        v.sombra.alpha = sv.alpha;
-      }
-      if (v.spr) {
-        var esc = v.spr.userData.esc;
-        v.spr.scale.x = sd.x > 0 ? -esc : esc;
-        v.spr.rotation = sd.y * (tipo === "car" ? 0.05 : 0.06) *
-                         (sd.x > 0 ? -1 : 1);
-      }
-      var distP = d.player
-        ? Math.hypot(d.player.x - o.x, d.player.y - o.y) : 9999;
-      if (tipo === "moto") {
-        var mostra = !o.hasFuel && d.state === "playing" && distP < 620;
-        v.rotulo.visible = mostra;
-        if (mostra)
-          v.rotulo.position.set(0, -96 + Math.sin(now * 3.4) * 4);
-      } else {
-        var dirigindo = d.player && d.player.riding &&
-                        d.player.vehicle === "car";
-        var mostra2 = d.state === "playing" && distP < 560 && !dirigindo;
-        v.rotulo.visible = mostra2;
-        if (mostra2) {
-          var txt = "🚗 carro · tanque " + Math.round(o.fuel) + "%";
-          if (v.rotulo.text !== txt) v.rotulo.text = txt;
-          v.rotulo.position.set(0, -134 + Math.sin(now * 3.4) * 4);
-        }
+        if (chance(0.6)) add("comida", 1 + (Math.random() * 2 | 0));
+        if (chance(0.45)) add("bandagem", 1);
+        if (chance(0.35)) add("agua", 1);
+        if (chance(0.16)) add("municao", 5);
       }
     }
+    if (!out.length && chance(0.7)) add("comida", 1);
+    return out;
   }
 
-  /* ---------- sincronização com culling ---------- */
-
-  function naTela(d, x, y, mx, my) {
-    var p = proj(x, y), c = proj(d.cam.x, d.cam.y);
-    var sx = d.W / 2 + (p.x - c.x) * d.zoom;
-    var sy = d.H / 2 + (p.y - c.y) * d.zoom;
-    return sx > -mx && sx < d.W + mx && sy > -my && sy < d.H + 320;
-  }
-
-  function sincronizarEstaticos(d, now, dt, sv) {
-    if (d.statics !== refEstaticos) {
-      /* mundo reconstruído (novo jogo): vistas antigas fora */
-      vistasEstaticas.forEach(function (v) { if (v) v.c.destroy({ children: true }); });
-      vistasEstaticas.clear();
-      refEstaticos = d.statics;
+  /* ---- consultas / colisão ---- */
+  function isSolidTile(W, tx, ty) {
+    if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+    if (W.solid[ty * MAP_W + tx]) return true;
+    for (var i = 0; i < W.doors.length; i++) {
+      var d = W.doors[i];
+      if (!d.open && !d.broken && d.x === tx && d.y === ty) return true;
     }
-    for (var i = 0; i < d.statics.length; i++) {
-      var o = d.statics[i];
-      var grande = o.kind === "enterable" || o.kind === "building" ||
-                   o.kind === "chapel";
-      var visivel = naTela(d, o.x, o.y, grande ? 720 : 300, grande ? 640 : 420);
-      var v = vistasEstaticas.get(o);
-      if (!visivel) {
-        if (v) v.c.visible = false;
-        continue;
-      }
-      if (v === undefined) {
-        v = construirEstatico(o);
-        vistasEstaticas.set(o, v);
-      }
-      if (!v) continue;
-      v.c.visible = true;
-      atualizarEstatico(v, o, d, now, dt, sv);
+    return false;
+  }
+  function circleHits(W, x, y, r) {
+    var x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r);
+    for (var ty = y0; ty <= y1; ty++) for (var tx = x0; tx <= x1; tx++) {
+      if (!isSolidTile(W, tx, ty)) continue;
+      var nx = Math.max(tx, Math.min(x, tx + 1)), ny = Math.max(ty, Math.min(y, ty + 1));
+      if ((x - nx) * (x - nx) + (y - ny) * (y - ny) < r * r) return true;
     }
+    return false;
   }
-
-  function sincronizarDinamicos(d, now, sv) {
-    carimbo++;
-    var listas = [
-      ["crate", d.crates, 240, function (o) { return true; }],
-      ["node", d.nodes, 240, function (o) { return o.amount > 0; }],
-      ["barrel", d.barrels, 240, function (o) { return !o.dead; }],
-      ["structure", d.structures, 340, function () { return true; }],
-      ["trap", d.traps, 200, function () { return true; }],
-      ["moto", [d.moto], 320, function () { return true; }],
-      ["car", [d.car], 360, function () { return true; }]
-    ];
-    listas.forEach(function (item) {
-      var tipo = item[0], lista = item[1], margem = item[2], vale = item[3];
-      for (var i = 0; i < lista.length; i++) {
-        var o = lista[i];
-        if (!o) continue;
-        var v = vistasDinamicas.get(o);
-        if (v) v.carimbo = carimbo;
-        if (!vale(o) || !naTela(d, o.x, o.y, margem, margem)) {
-          if (v) v.c.visible = false;
-          continue;
-        }
-        if (!v) {
-          v = construirDinamico(tipo, o, d);
-          v.carimbo = carimbo;
-          vistasDinamicas.set(o, v);
-        }
-        v.c.visible = true;
-        atualizarDinamico(tipo, v, o, d, now, sv);
-      }
-    });
-    /* objetos removidos do jogo (construção destruída, novo jogo...) */
-    vistasDinamicas.forEach(function (v, o) {
-      if (v.carimbo !== carimbo) {
-        v.c.destroy({ children: true });
-        vistasDinamicas.delete(o);
-      }
-    });
+  function moveCircle(W, e, dx, dy) {
+    var r = e.raio || 0.3, moved = false;
+    if (dx && !circleHits(W, e.x + dx, e.y, r)) { e.x += dx; moved = true; }
+    if (dy && !circleHits(W, e.x, e.y + dy, r)) { e.y += dy; moved = true; }
+    e.x = Math.max(1.4, Math.min(MAP_W - 1.4, e.x));
+    e.y = Math.max(1.4, Math.min(MAP_H - 1.4, e.y));
+    return moved;
   }
-
-  /* ---------- entrada ---------- */
-
-  function ajustarResolucao(d) {
-    var preset = DPR_QUALIDADE[d.quality] || DPR_QUALIDADE.alto;
-    var res = Math.min(window.devicePixelRatio || 1, preset[0]);
-    var px = d.W * d.H * res * res;
-    if (px > preset[1]) res *= Math.sqrt(preset[1] / px);
-    if (Math.abs(res - ultimoRes) > 0.01) {
-      ultimoRes = res;
-      app.renderer.resolution = res;
-      app.renderer.resize(d.W, d.H);
+  function lineOfSight(W, x1, y1, x2, y2) {
+    var dist = Math.hypot(x2 - x1, y2 - y1), steps = Math.max(1, (dist * 3) | 0);
+    for (var i = 1; i < steps; i++) {
+      var t = i / steps, tx = Math.floor(x1 + (x2 - x1) * t), ty = Math.floor(y1 + (y2 - y1) * t);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return false;
+      if (W.walls[ty * MAP_W + tx]) return false;
+      for (var j = 0; j < W.doors.length; j++) {
+        var d = W.doors[j];
+        if (!d.open && !d.broken && d.x === tx && d.y === ty) return false;
+      }
     }
-  }
-
-  function desenhar(now, dt) {
-    if (!ativo) return;
-    var d = window.EstradaMorta.mundo();
-    dados = d;
-    ajustarResolucao(d);
-    /* câmera: a mesma do jogo (já suave), com o mesmo tremor */
-    camera.x = d.cam.x;
-    camera.y = d.cam.y;
-    camera.zoom = d.zoom;
-    camera.aplicar(raiz, d.W, d.H, d.shake.x, d.shake.y);
-    atualizarChao(d);
-    pontes.forEach(function (s) {
-      s.visible = naTela(d, s.userData.wx, s.userData.wy, 340, 260);
-    });
-    var sv = util.shadowVec();
-    sincronizarEstaticos(d, now, dt, sv);
-    sincronizarDinamicos(d, now, sv);
-    app.renderer.render(app.stage);
-  }
-
-  function iniciar(aplicacao, texturas) {
-    app = aplicacao;
-    tex = texturas;
-    util = window.EstradaMorta.util;
-    camera = new EM.render.CameraIso();
-    raiz = new PIXI.Container();
-    chao = new PIXI.Container();
-    chao.sortableChildren = true;
-    chao.zIndex = -1;
-    objetos = new PIXI.Container();
-    objetos.sortableChildren = true;
-    objetos.zIndex = 1;
-    raiz.sortableChildren = true;
-    raiz.addChild(chao);
-    raiz.addChild(objetos);
-    app.stage.addChild(raiz);
-    montarPontes();
-    ativo = true;
-    window.EstradaMorta.definirMundoPixi(true, desenhar);
     return true;
   }
-
-  function desligar() {
-    ativo = false;
-    if (window.EstradaMorta) window.EstradaMorta.definirMundoPixi(false, null);
+  function houseAt(W, x, y) {
+    for (var i = 0; i < W.houses.length; i++) {
+      var h = W.houses[i];
+      if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return h;
+    }
+    return null;
+  }
+  function zoneName(W, x, y) {
+    var h = houseAt(W, x, y);
+    if (h) return h.nome;
+    var onV = x >= 33 && x <= 39, onH = y >= 33 && y <= 39;
+    if (onV && onH) return "Cruzamento Central";
+    if (onV) return "Rua das Flores";
+    if (onH) return "Avenida Central";
+    return "Bairro Jardim";
+  }
+  /* telhado some dentro da casa; paredes da frente transparentes */
+  function updateHouseFade(W, px, py, dt) {
+    var inside = houseAt(W, px, py);
+    W.houses.forEach(function (h) {
+      var target = (h === inside) ? 0 : 1;
+      h.roofAlpha += (target - h.roofAlpha) * Math.min(1, dt * 9);
+      if (Math.abs(h.roofAlpha - target) < 0.02) h.roofAlpha = target;
+      h.roof.alpha = h.roofAlpha;
+      h.roof.visible = h.roofAlpha > 0.02;
+      var wallA = (h === inside) ? 0.16 : 1;
+      h.frontWalls.forEach(function (g) { g.alpha += (wallA - g.alpha) * Math.min(1, dt * 9); });
+      if (h.door) h.door.gfx.alpha = (h === inside) ? 0.35 : 1;
+    });
+    return inside;
+  }
+  function refreshDoor(door) {
+    var panel = door.gfx.userData.panel;
+    if (door.broken) { panel.alpha = 0.32; panel.rotation = 0.16; }
+    else if (door.open) { panel.alpha = 0.14; panel.rotation = 0; }
+    else { panel.alpha = 1; panel.rotation = 0; }
+  }
+  function nearestInteractable(W, px, py) {
+    var best = null, bestD = 1.75;
+    function consider(kind, obj, x, y, label) {
+      var d = Math.hypot(x - px, y - py);
+      if (d < bestD) { bestD = d; best = { kind: kind, obj: obj, x: x, y: y, label: label }; }
+    }
+    W.containers.forEach(function (c) {
+      if (!c.searched) consider("container", c, c.x, c.y, "Vasculhar: " + c.nome);
+    });
+    W.doors.forEach(function (d) {
+      if (!d.broken) consider("door", d, d.x + 0.5, d.y + 0.5, d.open ? "Fechar a porta" : "Abrir a porta");
+    });
+    W.beds.forEach(function (b) { consider("bed", b, b.x, b.y, "Dormir na cama"); });
+    return best;
   }
 
-  return {
-    etapa: 2,
-    get ativo() { return ativo; },
-    iniciar: iniciar,
-    desenhar: desenhar,
-    desligar: desligar,
-    /* prova acessível p/ teste */
-    _estado: function () {
-      return { ativo: ativo, tiles: Object.keys(tiles).length,
-               estaticos: vistasEstaticas.size,
-               dinamicos: vistasDinamicas.size };
-    }
+  EM.Mundo = {
+    MAP_W: MAP_W, MAP_H: MAP_H, generate: generate, rollLoot: rollLoot,
+    isSolidTile: isSolidTile, moveCircle: moveCircle, lineOfSight: lineOfSight,
+    houseAt: houseAt, zoneName: zoneName, updateHouseFade: updateHouseFade,
+    refreshDoor: refreshDoor, nearestInteractable: nearestInteractable
   };
 })();

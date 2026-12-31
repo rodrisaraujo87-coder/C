@@ -1,91 +1,42 @@
-# Estrada Morta
+# Estrada Morta — v21 (recomeço)
 
-Jogo de sobrevivência zumbi em mundo aberto, isométrico, jogável no navegador
-(PC e celular). Obra original: cidade aberta com 14 zonas, 7 armas, 6 tipos de
-zumbi + horda noturna e chefão, construção de base, fabricação, NPCs com
-missões, carro e moto dirigíveis, ciclo dia/noite, chuva e neblina.
+Jogo de sobrevivência zumbi isométrico, original, jogável no navegador
+(PC e celular). Na v21 o jogo foi **refeito do zero**: motor gráfico novo
+(PixiJS v8.24.0 em WebGL), mapa novo e código modular. A versão anterior
+(Canvas 2D) ficou para trás porque estava bugada no celular.
 
-## Como jogar
+## Como é o jogo
 
-Abra o `index.html` no navegador — não precisa instalar nada nem de servidor.
-Para publicar (GitHub Pages): *Settings → Pages → Deploy from a branch* e
-escolha a branch principal; o jogo roda direto da raiz do repositório.
-
-O progresso salva sozinho no navegador (`localStorage`, chave
-`estradaMortaSaveV3`) — o mesmo salvamento da versão jogável no chat.
+Uma cidadezinha em tiles isométricos: ruas, calçadas, grama e 16 casas
+exploráveis (casas, mercadinho, clínica, oficina e posto policial).
+Ao entrar numa casa o telhado some e as paredes da frente ficam
+transparentes. Vasculhe geladeiras, armários e caixas atrás de comida,
+água, bandagens, munição e armas (facão, machado e pistola). Cuide de
+vida, fome, sede e sono; durma numa cama; feche as portas — zumbis não
+abrem portas, mas arrombam. Eles enxergam, ouvem barulho (tiro chama a
+rua inteira) e perseguem. Dia e noite se alternam, com lanterna em cone
+à noite. Progresso salvo automaticamente no aparelho (chave
+`estradaMortaV21`).
 
 ## Controles
 
-- **PC:** WASD/setas mover · mouse mirar · clique atacar · botão direito mira
-  com zoom · 1–7/Q trocar de arma · E interagir · R recarregar · F lanterna ·
-  B construir · Shift correr · C agachar · I inventário · Esc pausa.
-- **Celular:** joystick esquerdo move; o direito mira (empurre um pouco) e
-  atira (empurre até o fim). Botões na tela para interagir, trocar de arma,
-  recarregar e lanterna; o resto fica no menu de ações.
-
-A arma só atira depois de levantada na mira — mirar antes de atirar.
-
-## Migração para PixiJS v8 — Etapa 2 (v20, branch `motor-pixi`)
-
-O **mundo** agora é desenhado pelo **PixiJS v8.24.0** (versão travada, via
-CDN jsDelivr) em WebGL, no módulo `js/mundo/mundo.js`: chão em blocos por
-zona (reaproveitando as regras de piso da lógica atual) com pontes,
-prédios exploráveis, capela, casas e todos os objetos estáticos e
-dinâmicos do mundo (árvores, lápides, cercas, postes, carros, móveis,
-caixas, construções, moto, carro, armadilhas) como sprites com ordenação
-por profundidade (`zIndex` = x+y), desenho só do que está visível
-(culling) e fade dos objetos altos quando o jogador está atrás.
-
-Personagens, zumbis, itens com brilho, projéteis, partículas, luz e clima
-continuam no Canvas por cima do canvas Pixi (Etapas 3–5). O desenho do
-mundo roda dentro do loop do jogo, no mesmo quadro e com a mesma câmera e
-tremor. Colisão, funções, controles e salvamento (`estradaMortaSaveV3`)
-não mudam. Enquanto as texturas carregam — ou sem rede/WebGL — quem
-desenha tudo é o motor atual, como antes. O menu mostra o indicador
-**v20 · PixiJS** e o contador de FPS mostra **Pixi mundo**.
-
-Etapa 1 (v19) foi a base: PixiJS em WebGL ao lado do jogo, carregamento
-das 76 imagens com barra e câmera isométrica suave.
-
-Próximas etapas (uma por vez, com teste): 3 personagens animados, 4 luz,
-5 efeitos, 6 desempenho (atlas, pooling, 60 FPS).
-
-## Motor Estrada 2
-
-- **Iluminação dinâmica em WebGL2:** um shader de tela cheia calcula a
-  escuridão do ciclo dia/noite furada por até 28 luzes pontuais e 6 cones
-  (lanterna, farol, fogueiras, postes, janelas, clarão do tiro), com calor
-  laranja nas luzes quentes. Sem WebGL2, cai automaticamente para a camada
-  de luz em Canvas2D.
-- **Cena em Canvas2D otimizada:** chão pré-renderizado em blocos, desenho só
-  do que está visível (culling + grade espacial), sprites pré-decodificados e
-  reduzidos uma única vez, pooling de balas/partículas, IA só dos zumbis
-  próximos, delta time com subpassos e qualidade Baixo/Médio/Alto com
-  redução automática se o FPS cair.
-- **Personagem segurando a arma (v18):** o sprite do jogador entra íntegro,
-  com os braços originais da folha de sprites — sem máscara apagando braço
-  e sem braço desenhado por código. A arma (maior e legível) gira suavemente
-  em torno da mão original do desenho ao mirar, e a luva/dedos do próprio
-  sprite são redesenhados por cima da empunhadura. O corpo não deforma
-  (sem skew/estreitamento) e o ciclo de passada casa com a distância
-  percorrida. O menu mostra o indicador de versão **v18**.
+- **PC:** WASD/setas mover · mouse mirar · clique atacar · E vasculhar/
+  porta/dormir · Q trocar de arma · R recarregar · F lanterna ·
+  Shift correr · C agachar · I mochila · Z/X/U comer/beber/curar · Esc pausa.
+- **Celular:** joystick esquerdo move, joystick direito mira e ataca
+  (empurre até o fim), botões de interagir, arma, lanterna e correr.
 
 ## Estrutura
 
-```
-index.html          página do jogo (HUD, menus)
-css/style.css       interface e controles de toque
-js/game.js          jogo atual: lógica, IA, som (WebAudio) e salvamento
-js/sprites-data.js  sprites embutidos (cópia p/ caber no GitHub)
-js/render/          PixiJS: base WebGL, câmera isométrica, carregamento
-js/mundo/           desenho do mundo em Pixi (Etapa 2)
-js/personagem/      jogador/NPCs animados em Pixi (Etapa 3)
-js/zumbis/          desenho dos zumbis em Pixi (Etapa 3)
-js/interface/       barra de carregamento do Pixi no menu
-js/som/             reservado (som segue WebAudio no game.js)
-assets/sprites/     arte do jogo (WebP transparente)
-```
+- `index.html` + `css/style.css` — telas, HUD e controles.
+- `js/render/render.js` — PixiJS/WebGL: câmera isométrica, luz, partículas.
+- `js/mundo/mundo.js` — mapa em tiles, casas, móveis/loot, colisão.
+- `js/personagem/personagem.js` — movimento, mira, combate, necessidades.
+- `js/zumbis/zumbis.js` — IA dos zumbis (visão, audição, perseguição).
+- `js/interface/interface.js` — HUD, menus, mochila, teclado/mouse/toque.
+- `js/som/som.js` — sons sintetizados (WebAudio).
+- `js/main.js` — estado do jogo, dia/noite, salvamento, loop principal.
+- `assets/sprites/` — sprites do jogo.
 
-Sem dependências de build: HTML, CSS e JavaScript puros. A rede usada é a
-fonte do Google Fonts (opcional) e o PixiJS v8.24.0 via CDN (branch
-`motor-pixi`); sem ele, o jogo roda no motor atual.
+PixiJS v8.24.0 é carregado do CDN jsDelivr com a versão travada; o resto
+é arquivo estático, então funciona no GitHub Pages sem build.
